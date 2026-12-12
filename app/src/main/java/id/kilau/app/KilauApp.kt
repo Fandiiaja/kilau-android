@@ -142,7 +142,7 @@ fun KilauApp() {
                     HomeScreen()
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(tabNames[tab], fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        if (tab == 4) ProfileTab() else Text(tabNames[tab], fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 GlassBar(tab, { tab = it }, Modifier.align(Alignment.BottomCenter))
