@@ -1,3 +1,4 @@
+
 package id.kilau.app
 
 import androidx.compose.animation.AnimatedVisibility
@@ -310,6 +311,34 @@ fun StoriesStrip() {
     }
 }
 
+// Dipisah dari PostCard supaya ColumnScope tidak ikut terbawa ke AnimatedVisibility.
+@Composable
+private fun PostImage(art: List<Color>, burst: Boolean, onDoubleTap: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(4f / 5f)
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = { onDoubleTap() })
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(Brush.linearGradient(art))
+            val c = Offset(size.width * .62f, size.height * .38f)
+            drawCircle(Color.White.copy(alpha = .18f), radius = size.minDimension * .32f, center = c)
+            drawCircle(Color.White.copy(alpha = .22f), radius = size.minDimension * .18f, center = c)
+        }
+        AnimatedVisibility(
+            visible = burst,
+            modifier = Modifier.align(Alignment.Center),
+            enter = scaleIn(initialScale = .4f) + fadeIn(),
+            exit = fadeOut(),
+        ) {
+            Icon(KilauIcons.HeartFilled, null, Modifier.size(96.dp), tint = Color.White)
+        }
+    }
+}
+
 @Composable
 fun PostCard(p: Post) {
     var liked by remember { mutableStateOf(false) }
@@ -344,31 +373,9 @@ fun PostCard(p: Post) {
             }
             Icon(KilauIcons.More, "Opsi lainnya", Modifier.size(24.dp))
         }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(4f / 5f)
-                .pointerInput(Unit) {
-                    detectTapGestures(onDoubleTap = {
-                        liked = true
-                        burst = true
-                    })
-                },
-        ) {
-            Canvas(Modifier.fillMaxSize()) {
-                drawRect(Brush.linearGradient(p.art))
-                val c = Offset(size.width * .62f, size.height * .38f)
-                drawCircle(Color.White.copy(alpha = .18f), radius = size.minDimension * .32f, center = c)
-                drawCircle(Color.White.copy(alpha = .22f), radius = size.minDimension * .18f, center = c)
-            }
-            AnimatedVisibility(
-                visible = burst,
-                modifier = Modifier.align(Alignment.Center),
-                enter = scaleIn(initialScale = .4f) + fadeIn(),
-                exit = fadeOut(),
-            ) {
-                Icon(KilauIcons.HeartFilled, null, Modifier.size(96.dp), tint = Color.White)
-            }
+        PostImage(p.art, burst) {
+            liked = true
+            burst = true
         }
         Row(
             Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -404,4 +411,3 @@ fun PostCard(p: Post) {
             Text("${p.time} lalu", fontSize = 12.sp, color = soft, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
         }
     }
-}
