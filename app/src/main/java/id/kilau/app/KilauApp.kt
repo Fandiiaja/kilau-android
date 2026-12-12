@@ -262,7 +262,7 @@ fun Header() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "kilau", fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic,
+            "gabsy", fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic,
             fontWeight = FontWeight.Bold, fontSize = 28.sp,
         )
         Spacer(Modifier.weight(1f))
