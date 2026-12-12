@@ -1,5 +1,9 @@
 package id.kilau.app
 
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -10,6 +14,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +39,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,27 +64,63 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 
-// ---------- Warna & tema ----------
+// ---------- Pengaturan tema (tersimpan di HP) ----------
+
+object ThemeSettings {
+    var mode by mutableStateOf("gelap")
+        private set
+
+    fun load(ctx: Context) {
+        mode = ctx.getSharedPreferences("gabsy", Context.MODE_PRIVATE).getString("tema", "gelap") ?: "gelap"
+    }
+
+    fun set(ctx: Context, m: String) {
+        mode = m
+        ctx.getSharedPreferences("gabsy", Context.MODE_PRIVATE).edit().putString("tema", m).apply()
+    }
+}
+
+// ---------- Warna (mengikuti tema) ----------
 
 object Gabsy {
-    val Bg = Color(0xFF0A0A0B)
-    val Panel = Color(0xFF161618)
-    val Raised = Color(0xFF2A2A2E)
-    val Line = Color(0xFF26262A)
-    val Ink = Color(0xFFF5F5F7)
-    val Mute = Color(0xFF8E8E93)
+    var dark by mutableStateOf(true)
+    val Bg: Color get() = if (dark) Color(0xFF0A0A0B) else Color(0xFFFAFAFA)
+    val Panel: Color get() = if (dark) Color(0xFF161618) else Color(0xFFFFFFFF)
+    val Raised: Color get() = if (dark) Color(0xFF2A2A2E) else Color(0xFFE9E9EE)
+    val Line: Color get() = if (dark) Color(0xFF26262A) else Color(0xFFE3E3E8)
+    val Edge: Color get() = if (dark) Color.White.copy(alpha = .10f) else Color.Black.copy(alpha = .08f)
+    val Ink: Color get() = if (dark) Color(0xFFF5F5F7) else Color(0xFF111113)
+    val Mute: Color get() = if (dark) Color(0xFF8E8E93) else Color(0xFF6C6C72)
     val Like = Color(0xFFFF3B5C)
 }
 
 @Composable
 fun KilauTheme(content: @Composable () -> Unit) {
-    val scheme = darkColorScheme(
+    val dark = when (ThemeSettings.mode) {
+        "terang" -> false
+        "sistem" -> isSystemInDarkTheme()
+        else -> true
+    }
+    Gabsy.dark = dark
+    val activity = LocalContext.current as? ComponentActivity
+    SideEffect {
+        val style = if (dark) {
+            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        }
+        activity?.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+    }
+    val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
         primary = Gabsy.Ink, onPrimary = Gabsy.Bg,
         secondary = Gabsy.Ink, onSecondary = Gabsy.Bg,
         background = Gabsy.Bg, onBackground = Gabsy.Ink,
@@ -87,7 +130,7 @@ fun KilauTheme(content: @Composable () -> Unit) {
         surfaceContainer = Gabsy.Panel, surfaceContainerHigh = Gabsy.Panel,
         surfaceContainerHighest = Gabsy.Panel,
         outline = Gabsy.Mute, outlineVariant = Gabsy.Line,
-        error = Color(0xFFFF6B6B),
+        error = if (dark) Color(0xFFFF6B6B) else Color(0xFFD32F2F),
     )
     MaterialTheme(colorScheme = scheme, content = content)
 }
@@ -156,13 +199,16 @@ private fun ComingSoon(title: String, text: String, icon: ImageVector) {
     }
 }
 
-// ---------- Panel gelap & bar bawah ----------
+// ---------- Panel & bar bawah ----------
 
-private fun Modifier.panel(shape: Shape): Modifier = this
-    .shadow(20.dp, shape, clip = false, ambientColor = Color.Black, spotColor = Color.Black)
-    .clip(shape)
-    .background(Gabsy.Panel.copy(alpha = .94f))
-    .border(1.dp, Color.White.copy(alpha = .10f), shape)
+private fun Modifier.panel(shape: Shape): Modifier {
+    val shade = Color.Black.copy(alpha = if (Gabsy.dark) 1f else .3f)
+    return this
+        .shadow(20.dp, shape, clip = false, ambientColor = shade, spotColor = shade)
+        .clip(shape)
+        .background(Gabsy.Panel.copy(alpha = .94f))
+        .border(1.dp, Gabsy.Edge, shape)
+}
 
 @Composable
 fun NavBar(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
@@ -180,7 +226,7 @@ fun NavBar(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier
                 Modifier
                     .size(width = 56.dp, height = 50.dp)
                     .clip(CircleShape)
-                    .background(if (on && i != 2) Color.White.copy(alpha = .12f) else Color.Transparent)
+                    .background(if (on && i != 2) Gabsy.Ink.copy(alpha = .12f) else Color.Transparent)
                     .clickable { onSelect(i) },
                 contentAlignment = Alignment.Center,
             ) {
@@ -193,11 +239,16 @@ fun NavBar(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier
                     }
                     4 -> Box(
                         Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(Gabsy.Raised)
-                            .border(if (on) 2.dp else 1.dp, if (on) Gabsy.Ink else Gabsy.Mute, CircleShape),
-                    )
+                            .size(30.dp)
+                            .border(if (on) 2.dp else 1.dp, if (on) Gabsy.Ink else Gabsy.Mute, CircleShape)
+                            .padding(2.dp),
+                    ) {
+                        UserAvatar(
+                            Firebase.auth.currentUser?.uid ?: "",
+                            Firebase.auth.currentUser?.email ?: "?",
+                            Modifier.fillMaxSize(),
+                        )
+                    }
                     else -> Icon(
                         tabIcons[i], tabNames[i], Modifier.size(26.dp),
                         tint = if (on) Gabsy.Ink else Gabsy.Mute,
@@ -268,7 +319,7 @@ fun Header() {
 @Composable
 fun Avatar(name: String, color: Color, modifier: Modifier = Modifier) {
     Box(modifier.clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
-        Text(name.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+        Text(name.take(1).uppercase(), color = Gabsy.Ink, fontWeight = FontWeight.Bold)
     }
 }
 
