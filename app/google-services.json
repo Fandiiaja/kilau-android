@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1009275930300",
+    "project_id": "kilau-fc08f",
+    "storage_bucket": "kilau-fc08f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1009275930300:android:cd73b3d7c626c8e2fe32b9",
+        "android_client_info": {
+          "package_name": "id.kilau.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDqrylkBVsrHojfUDkr3aocTU8-8b9aHYs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
