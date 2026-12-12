@@ -410,4 +410,4 @@ fun PostCard(p: Post) {
             Text("Lihat ${p.comments} komentar", fontSize = 14.sp, color = soft, modifier = Modifier.padding(top = 4.dp))
             Text("${p.time} lalu", fontSize = 12.sp, color = soft, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
         }
-    }
+    }}
