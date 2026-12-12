@@ -192,7 +192,7 @@ fun FeedSection() {
                 CircularProgressIndicator()
             }
             posts.isEmpty() -> FeedMessage("Belum ada postingan. Tekan tombol + di bar bawah untuk membuat yang pertama.")
-            else -> posts.forEach { FeedPostCard(it) }
+            else -> posts.forEach { PostCardV2(it) }
         }
     }
 }
