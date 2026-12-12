@@ -137,16 +137,17 @@ fun KilauApp() {
     KilauTheme {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             var tab by remember { mutableIntStateOf(0) }
-            Box(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxSize()) {
                 if (tab == 0) {
                     HomeScreen()
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                   when (tab) {
-    2 -> CreateScreen(onPosted = { tab = 0 })
-    4 -> ProfileScreen()
-    else -> Text(tabNames[tab], fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                   }
+                        when (tab) {
+                            2 -> CreateScreen(onPosted = { tab = 0 })
+                            4 -> ProfileScreen()
+                            else -> Text(tabNames[tab], fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
                 GlassBar(tab, { tab = it }, Modifier.align(Alignment.BottomCenter))
             }
