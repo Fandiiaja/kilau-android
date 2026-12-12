@@ -142,8 +142,11 @@ fun KilauApp() {
                     HomeScreen()
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        if (tab == 4) ProfileScreen() else Text(tabNames[tab], fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    }
+                   when (tab) {
+    2 -> CreateScreen(onPosted = { tab = 0 })
+    4 -> ProfileScreen()
+    else -> Text(tabNames[tab], fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                   }
                 }
                 GlassBar(tab, { tab = it }, Modifier.align(Alignment.BottomCenter))
             }
@@ -238,7 +241,7 @@ fun HomeScreen() {
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 200.dp),
             ) {
-                items(samplePosts) { PostCard(it) }
+                item { FeedSection() }
             }
         }
         AnimatedVisibility(
