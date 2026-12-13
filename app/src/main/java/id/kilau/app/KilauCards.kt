@@ -32,6 +32,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private fun agoShort(d: Date?): String =
@@ -75,6 +78,7 @@ private fun rememberPostBitmap(image: String): ImageBitmap? {
 
 @Composable
 private fun PostPhoto(bmp: ImageBitmap?, burst: Boolean, onDoubleTap: () -> Unit) {
+    val latest by rememberUpdatedState(onDoubleTap)
     Box(
         Modifier
             .padding(horizontal = 12.dp)
@@ -82,7 +86,7 @@ private fun PostPhoto(bmp: ImageBitmap?, burst: Boolean, onDoubleTap: () -> Unit
             .aspectRatio(4f / 5f)
             .clip(RoundedCornerShape(18.dp))
             .background(Gabsy.Panel)
-            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { onDoubleTap() }) },
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { latest() }) },
     ) {
         if (bmp != null) {
             Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -100,19 +104,24 @@ private fun PostPhoto(bmp: ImageBitmap?, burst: Boolean, onDoubleTap: () -> Unit
 
 @Composable
 fun PostCardV2(p: FeedPost) {
-    var liked by remember { mutableStateOf(false) }
+    val liked by rememberLiked(p.id)
     var saved by remember { mutableStateOf(false) }
     var burst by remember { mutableStateOf(false) }
     val pop = remember { Animatable(1f) }
+    val scope = rememberCoroutineScope()
     val bmp = rememberPostBitmap(p.image)
     val shownName = displayNameOf(p.authorId, p.author)
 
-    LaunchedEffect(liked) {
-        if (liked) {
+    fun setLike(v: Boolean) {
+        scope.launch { runCatching { setLiked(p.id, v) } }
+    }
+    fun popHeart() {
+        scope.launch {
             pop.animateTo(1.3f, tween(120))
             pop.animateTo(1f, tween(160))
         }
     }
+
     LaunchedEffect(burst) {
         if (burst) {
             delay(700)
@@ -133,7 +142,10 @@ fun PostCardV2(p: FeedPost) {
             Text(agoShort(p.createdAt), fontSize = 12.sp, color = Gabsy.Mute)
         }
         PostPhoto(bmp, burst) {
-            liked = true
+            if (!liked) {
+                setLike(true)
+                popHeart()
+            }
             burst = true
         }
         Row(
@@ -146,7 +158,11 @@ fun PostCardV2(p: FeedPost) {
                 Modifier
                     .size(26.dp)
                     .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
-                    .clickable { liked = !liked },
+                    .clickable {
+                        val v = !liked
+                        setLike(v)
+                        if (v) popHeart()
+                    },
                 tint = if (liked) Gabsy.Like else Gabsy.Ink,
             )
             Icon(KilauIcons.Comment, "Komentar", Modifier.size(26.dp), tint = Gabsy.Ink)
@@ -159,7 +175,7 @@ fun PostCardV2(p: FeedPost) {
             )
         }
         Column(Modifier.padding(horizontal = 16.dp)) {
-            Text("${p.likes + if (liked) 1 else 0} suka", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Text("${maxOf(0L, p.likes)} suka", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             if (p.caption.isNotBlank()) {
                 Text(
                     buildAnnotatedString {
