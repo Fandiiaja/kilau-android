@@ -176,7 +176,7 @@ fun KilauApp() {
                 when (tab) {
                     0 -> HomeScreen()
                     1 -> ComingSoon("Musik", "Cari lagu dan dengarkan bareng teman. Segera hadir.", MusicIcon)
-                    2 -> CreateScreen(onPosted = { tab = 0 })
+                    2 -> CreateFlow(onPosted = { tab = 0 }, onClose = { tab = 0 })
                     3 -> ComingSoon("Chat", "Ngobrol dan bikin room bareng teman. Segera hadir.", KilauIcons.Comment)
                     else -> ProfileScreen()
                 }
