@@ -73,7 +73,6 @@ private fun rememberPostBitmap(image: String): ImageBitmap? {
     return bmp
 }
 
-// Dipisah supaya AnimatedVisibility tidak bentrok dengan scope Column.
 @Composable
 private fun PostPhoto(bmp: ImageBitmap?, burst: Boolean, onDoubleTap: () -> Unit) {
     Box(
@@ -106,6 +105,7 @@ fun PostCardV2(p: FeedPost) {
     var burst by remember { mutableStateOf(false) }
     val pop = remember { Animatable(1f) }
     val bmp = rememberPostBitmap(p.image)
+    val shownName = displayNameOf(p.authorId, p.author)
 
     LaunchedEffect(liked) {
         if (liked) {
@@ -125,9 +125,9 @@ fun PostCardV2(p: FeedPost) {
             Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(p.author, Gabsy.Raised, Modifier.size(32.dp))
+            UserAvatar(p.authorId, shownName, Modifier.size(32.dp))
             Text(
-                p.author, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                shownName, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                 modifier = Modifier.padding(start = 10.dp).weight(1f),
             )
             Text(agoShort(p.createdAt), fontSize = 12.sp, color = Gabsy.Mute)
@@ -163,7 +163,7 @@ fun PostCardV2(p: FeedPost) {
             if (p.caption.isNotBlank()) {
                 Text(
                     buildAnnotatedString {
-                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(p.author) }
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(shownName) }
                         append(" " + p.caption)
                     },
                     fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp),
