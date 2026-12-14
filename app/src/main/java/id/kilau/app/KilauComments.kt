@@ -139,7 +139,10 @@ private fun CommentSheet(post: FeedPost) {
     val prog = remember(post.id) { Animatable(0f) }
     val comments by rememberComments(post.id)
     val listState = rememberLazyListState()
-    var text by remember(post.id) { mutableStateOf("") }
+    var field by remember(post.id) {
+        mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(""))
+    }
+    val text = field.text
     var replyParent by remember(post.id) { mutableStateOf("") }
     var replyName by remember(post.id) { mutableStateOf("") }
     var busy by remember(post.id) { mutableStateOf(false) }
@@ -150,6 +153,11 @@ private fun CommentSheet(post: FeedPost) {
     val tops = list?.filter { it.parentId.isEmpty() }.orEmpty()
     val replies = list?.filter { it.parentId.isNotEmpty() }?.groupBy { it.parentId }.orEmpty()
 
+    fun setText(v: String) {
+        field = androidx.compose.ui.text.input.TextFieldValue(
+            v, androidx.compose.ui.text.TextRange(v.length),
+        )
+    }
     fun close() {
         scope.launch {
             prog.animateTo(0f, tween(200))
@@ -168,7 +176,7 @@ private fun CommentSheet(post: FeedPost) {
     val onReply: (String, String) -> Unit = { pid, nm ->
         replyParent = pid
         replyName = nm
-        text = "@$nm "
+        setText("@$nm ")
     }
     fun send() {
         val t = text.trim()
@@ -179,7 +187,7 @@ private fun CommentSheet(post: FeedPost) {
         scope.launch {
             try {
                 withTimeout(20_000) { addComment(post.id, t, replyParent) }
-                text = ""
+                setText("")
                 replyParent = ""
                 replyName = ""
                 jump = true
@@ -201,7 +209,6 @@ private fun CommentSheet(post: FeedPost) {
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
-                .imePadding()
                 .fillMaxWidth()
                 .fillMaxHeight(.78f)
                 .graphicsLayer { translationY = (1f - prog.value) * size.height }
@@ -255,7 +262,7 @@ private fun CommentSheet(post: FeedPost) {
                     Text(
                         "Batal", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clickable {
-                            if (text.trim() == "@$replyName") text = ""
+                            if (text.trim() == "@$replyName") setText("")
                             replyParent = ""
                             replyName = ""
                         },
@@ -270,8 +277,8 @@ private fun CommentSheet(post: FeedPost) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedTextField(
-                    value = text,
-                    onValueChange = { if (it.length <= 300) text = it },
+                    value = field,
+                    onValueChange = { if (it.text.length <= 300) field = it },
                     placeholder = { Text("Tulis komentar...") },
                     modifier = Modifier.weight(1f),
                     maxLines = 3,
