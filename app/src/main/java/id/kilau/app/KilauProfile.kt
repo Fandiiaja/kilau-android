@@ -66,7 +66,6 @@ object UserStore {
     }
 }
 
-@Composable
 fun displayNameOf(uid: String, fallback: String): String =
     UserStore.cache[uid]?.name?.takeIf { it.isNotBlank() } ?: fallback
 
