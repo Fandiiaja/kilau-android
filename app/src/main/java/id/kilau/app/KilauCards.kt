@@ -165,7 +165,14 @@ fun PostCardV2(p: FeedPost) {
                     },
                 tint = if (liked) Gabsy.Like else Gabsy.Ink,
             )
-            Icon(KilauIcons.Comment, "Komentar", Modifier.size(26.dp), tint = Gabsy.Ink)
+            Row(
+    Modifier.clickable { CommentUi.post = p },
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(6.dp),
+) {
+    Icon(KilauIcons.Comment, "Komentar", Modifier.size(26.dp), tint = Gabsy.Ink)
+    if (p.comments > 0) Text("${p.comments}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
             Icon(KilauIcons.Share, "Bagikan", Modifier.size(26.dp), tint = Gabsy.Ink)
             Spacer(Modifier.weight(1f))
             Icon(
