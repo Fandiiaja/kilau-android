@@ -181,6 +181,7 @@ fun KilauApp() {
                     else -> ProfileScreen()
                 }
                 NavBar(tab, { tab = it }, Modifier.align(Alignment.BottomCenter))
+CommentSheetHost()
             }
         }
     }
