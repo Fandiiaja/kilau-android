@@ -1,5 +1,6 @@
 package id.kilau.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,6 +11,20 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         ThemeSettings.load(this)
         enableEdgeToEdge()
+        handleLink(intent)
         setContent { AuthGate() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLink(intent)
+    }
+
+    private fun handleLink(i: Intent?) {
+        val d = i?.data ?: return
+        if (d.scheme == "gabsy" && d.host == "post") {
+            DeepLink.postId = d.pathSegments.firstOrNull()
+        }
     }
 }
