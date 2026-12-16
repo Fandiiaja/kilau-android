@@ -180,7 +180,8 @@ fun KilauApp() {
                     3 -> ComingSoon("Chat", "Ngobrol dan bikin room bareng teman. Segera hadir.", KilauIcons.Comment)
                     else -> ProfileScreen()
                 }
-                NavBar(tab, { tab = it }, Modifier.align(Alignment.BottomCenter))
+                                PeopleHost()
+                NavBar(tab, { tab = it; PeopleUi.closeAll() }, Modifier.align(Alignment.BottomCenter))
 CommentSheetHost()
             }
         }
