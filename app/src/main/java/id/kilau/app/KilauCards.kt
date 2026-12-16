@@ -173,7 +173,7 @@ fun PostCardV2(p: FeedPost) {
     Icon(KilauIcons.Comment, "Komentar", Modifier.size(26.dp), tint = Gabsy.Ink)
     if (p.comments > 0) Text("${p.comments}", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
-            Icon(KilauIcons.Share, "Bagikan", Modifier.size(26.dp), tint = Gabsy.Ink)
+           Icon(KilauIcons.Share, "Bagikan", Modifier.size(26.dp).clickable { ShareUi.post = p }, tint = Gabsy.Ink)
             Spacer(Modifier.weight(1f))
             Icon(
                 if (saved) KilauIcons.BookmarkFilled else KilauIcons.Bookmark, "Simpan",
