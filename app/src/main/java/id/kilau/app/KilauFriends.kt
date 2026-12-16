@@ -343,7 +343,7 @@ fun OtherProfile(uid: String) {
                 if (bio.isBlank()) "Belum ada bio" else bio,
                 fontSize = 14.sp, color = Gabsy.Mute, modifier = Modifier.padding(top = 2.dp),
             )
-            if (uid != me) FollowButton(uid, Modifier.fillMaxWidth().padding(top = 14.dp))
+            if (uid != me) ProfileActions(uid)
             Spacer(Modifier.height(20.dp))
             val list = posts
             when {
