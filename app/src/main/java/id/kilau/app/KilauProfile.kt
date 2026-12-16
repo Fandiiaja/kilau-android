@@ -60,7 +60,7 @@ object UserStore {
 
     suspend fun save(uid: String, d: UserDoc) {
         Firebase.firestore.collection("users").document(uid)
-            .set(mapOf("displayName" to d.name, "bio" to d.bio, "photo" to d.photo))
+                 .set(mapOf("displayName" to d.name, "bio" to d.bio, "photo" to d.photo, "nameLower" to d.name.lowercase()))
             .await()
         cache[uid] = d
     }
