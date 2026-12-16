@@ -314,15 +314,14 @@ fun Header() {
     ) {
         Text("gabsy", fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, letterSpacing = (-1).sp)
         Spacer(Modifier.weight(1f))
-        
-    }
-}
         Icon(
             KilauIcons.Search, "Cari teman",
             Modifier.clickable { PeopleUi.find = true }.padding(8.dp).size(26.dp),
         )
         Spacer(Modifier.width(10.dp))
         Icon(KilauIcons.Heart, "Notifikasi", Modifier.size(26.dp))
+    }
+}
 @Composable
 fun Avatar(name: String, color: Color, modifier: Modifier = Modifier) {
     Box(modifier.clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
