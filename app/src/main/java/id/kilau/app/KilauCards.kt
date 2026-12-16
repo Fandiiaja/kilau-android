@@ -131,7 +131,7 @@ fun PostCardV2(p: FeedPost) {
 
     Column(Modifier.fillMaxWidth().padding(bottom = 22.dp)) {
         Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.clickable { PeopleUi.open(p.authorId) }.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             UserAvatar(p.authorId, shownName, Modifier.size(32.dp))
