@@ -255,8 +255,8 @@ private fun ProfileMain(uid: String, email: String, onSettings: () -> Unit, onEd
             HorizontalDivider(color = Gabsy.Line)
             Row(Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
                 Stat(totalLikes.toString(), "Suka", Modifier.weight(1f))
-                Stat("0", "Pengikut", Modifier.weight(1f))
-                Stat("0", "Mengikuti", Modifier.weight(1f))
+                Stat(rememberIdSet("users/$uid/followers").value.size.toString(), "Pengikut", Modifier.weight(1f))
+                Stat(FollowState.ids.size.toString(), "Mengikuti", Modifier.weight(1f))
             }
             HorizontalDivider(color = Gabsy.Line)
             Text(name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.padding(top = 16.dp))
