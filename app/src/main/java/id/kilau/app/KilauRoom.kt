@@ -127,12 +127,27 @@ private fun Bubble(m: Msg, mine: Boolean, group: Boolean) {
 fun ChatRoomScreen(room: RoomInfo) {
     val scope = rememberCoroutineScope()
     val msgs by rememberMessages(room.id)
+    val listState = rememberLazyListState()
     var text by remember(room.id) { mutableStateOf("") }
     var busy by remember(room.id) { mutableStateOf(false) }
     var err by remember(room.id) { mutableStateOf<String?>(null) }
+    var focused by remember { mutableStateOf(false) }
     val me = Firebase.auth.currentUser?.uid ?: ""
     val title = roomTitle(room)
+    val newest = msgs?.firstOrNull()
     BackHandler { ChatUi.room = null }
+
+    LaunchedEffect(newest?.id) {
+        if (newest != null && (newest.authorId == me || listState.firstVisibleItemIndex <= 1)) {
+            listState.animateScrollToItem(0)
+        }
+    }
+    LaunchedEffect(focused) {
+        if (focused) {
+            delay(350)
+            listState.animateScrollToItem(0)
+        }
+    }
 
     fun send() {
         val t = text.trim()
@@ -181,11 +196,14 @@ fun ChatRoomScreen(room: RoomInfo) {
                     modifier = Modifier.align(Alignment.Center),
                 )
                 else -> LazyColumn(
+                    state = listState,
                     reverseLayout = true,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(list, key = { it.id }) { m -> BubbleV2(room, list, m, m.authorId == me, room.type == "group") }
+                    items(list, key = { it.id }) { m ->
+                        BubbleV2(room, list, m, m.authorId == me, room.type == "group")
+                    }
                 }
             }
         }
@@ -200,7 +218,7 @@ fun ChatRoomScreen(room: RoomInfo) {
                 value = text,
                 onValueChange = { if (it.length <= 500) text = it },
                 placeholder = { Text("Tulis pesan...") },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused },
                 maxLines = 4,
                 shape = RoundedCornerShape(22.dp),
             )
