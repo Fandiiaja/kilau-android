@@ -162,9 +162,7 @@ fun CommentSheetHost() {
     if (post != null) CommentSheet(post)
 }
 
-modifier = Modifier.clickable {
-                            if (text.trim() == "@$replyName") setText("")
-                            replyPa@Composable
+@Composable
 private fun CommentSheet(post: FeedPost) {
     val scope = rememberCoroutineScope()
     val prog = remember(post.id) { Animatable(0f) }
