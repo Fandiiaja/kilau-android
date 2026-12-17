@@ -5,6 +5,8 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+val buildNo = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 0
+
 android {
     namespace = "id.kilau.app"
     compileSdk = 35
@@ -25,15 +27,19 @@ android {
         applicationId = "id.kilau.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = maxOf(buildNo, 1)
+        versionName = "0.1.$buildNo"
+        buildConfigField("int", "BUILD_NUMBER", buildNo.toString())
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
 }
 
 dependencies {
@@ -47,9 +53,8 @@ dependencies {
     implementation("com.google.firebase:firebase-firestore")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 
-        implementation("androidx.camera:camera-core:1.4.0")
+    implementation("androidx.camera:camera-core:1.4.0")
     implementation("androidx.camera:camera-camera2:1.4.0")
     implementation("androidx.camera:camera-lifecycle:1.4.0")
     implementation("androidx.camera:camera-view:1.4.0")
-    implementation("com.google.guava:guava:33.0.0-android")
 }
