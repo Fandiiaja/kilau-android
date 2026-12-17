@@ -87,7 +87,7 @@ fun UpdateHost() {
             ) {
                 Text("Pembaruan tersedia", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Text(
-                    "Versi baru (build ${UpdateState.latest}) siap diunduh. Kamu memakai build ${BuildConfig.BUILD_NUMBER}.",
+                    "Versi baru (Gabsy ${UpdateState.latest}) siap diunduh. Kamu memakai Gabsy ${BuildConfig.BUILD_NUMBER}.",
                     fontSize = 13.sp, color = Gabsy.Mute, modifier = Modifier.padding(top = 4.dp),
                 )
                 if (UpdateState.notes.isNotBlank()) {
