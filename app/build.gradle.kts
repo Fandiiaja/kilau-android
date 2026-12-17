@@ -6,6 +6,7 @@ plugins {
 }
 
 val buildNo = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 0
+val ytKey = (project.findProperty("youtubeKey") as String?) ?: ""
 
 android {
     namespace = "id.kilau.app"
@@ -30,6 +31,7 @@ android {
         versionCode = maxOf(buildNo, 1)
         versionName = "0.1.$buildNo"
         buildConfigField("int", "BUILD_NUMBER", buildNo.toString())
+        buildConfigField("String", "YT_KEY", "\"$ytKey\"")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
