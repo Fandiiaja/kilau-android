@@ -175,7 +175,7 @@ fun KilauApp() {
             Box(Modifier.fillMaxSize()) {
                 when (tab) {
                     0 -> HomeScreen()
-                    1 -> ComingSoon("Musik", "Cari lagu dan dengarkan bareng teman. Segera hadir.", MusicIcon)
+                    1 -> MusicScreen()
                     2 -> CreateFlow(onPosted = { tab = 0 }, onClose = { tab = 0 })
                     3 -> ChatListScreen()
                     else -> ProfileScreen()
