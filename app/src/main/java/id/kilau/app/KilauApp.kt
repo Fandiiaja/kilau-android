@@ -182,7 +182,7 @@ fun KilauApp() {
                 }
                              PeopleHost(); PostViewerHost()
                 NavBar(tab, { tab = it; PeopleUi.closeAll() }, Modifier.align(Alignment.BottomCenter))
-CommentSheetHost(); ShareHost(); ChatHost()
+CommentSheetHost(); ShareHost(); ChatHost(); UpdateHost()
             }
         }
     }
