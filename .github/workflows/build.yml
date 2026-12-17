@@ -1,4 +1,4 @@
-name: Gabsy
+name: Build APK
 on:
   workflow_dispatch:
     inputs:
@@ -22,7 +22,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
-      - name: Gabsy
+      - name: Build debug APK
         run: gradle assembleDebug --no-daemon -PbuildNumber=${{ github.run_number }} -PyoutubeKey=${{ secrets.YOUTUBE_API_KEY }}
       - name: Tulis catatan rilis
         run: printf 'build=%s\n%s\n' "${{ github.run_number }}" "$NOTES" > notes.txt
@@ -31,7 +31,7 @@ jobs:
       - name: Upload ke Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: Gabsy
+          tag_name: debug-terbaru
           name: Debug terbaru
           prerelease: true
           body_path: notes.txt
