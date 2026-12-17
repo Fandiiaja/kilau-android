@@ -182,7 +182,7 @@ fun ChatRoomScreen(room: RoomInfo) {
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items(list, key = { it.id }) { m -> Bubble(m, m.authorId == me, room.type == "group") }
+                    items(list, key = { it.id }) { m -> BubbleV2(room, list, m, m.authorId == me, room.type == "group") }
                 }
             }
         }
