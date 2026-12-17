@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gabsy Player</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden}
+#p{position:absolute;top:0;left:0;width:100%;height:100%}
+</style>
+</head>
+<body>
+<div id="p"></div>
+<script>
+var pl = null, ready = false, pendId = null;
+function cb(name, args) {
+  try { if (window.Android && Android[name]) { Android[name].apply(Android, args || []); } } catch (e) {}
+}
+function onYouTubeIframeAPIReady() {
+  pl = new YT.Player('p', {
+    width: '100%', height: '100%',
+    playerVars: { playsinline: 1, rel: 0, fs: 0, iv_load_policy: 3, origin: location.origin },
+    events: {
+      onReady: function () { ready = true; cb('onReady'); if (pendId) { gpLoad(pendId); pendId = null; } },
+      onStateChange: function (e) { cb('onState', [e.data]); },
+      onError: function (e) { cb('onError', [e.data]); }
+    }
+  });
+}
+function gpLoad(id) { if (!ready) { pendId = id; return; } pl.loadVideoById(id); }
+function gpCue(id) { if (ready) { pl.cueVideoById(id); } }
+function gpPlay() { if (ready) { pl.playVideo(); } }
+function gpPause() { if (ready) { pl.pauseVideo(); } }
+function gpSeek(s) { if (ready) { pl.seekTo(s, true); } }
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body>
+</html>
