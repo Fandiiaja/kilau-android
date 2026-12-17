@@ -75,55 +75,84 @@ private fun rememberComments(postId: String): State<List<Comment>?> {
     return st
 }
 
-suspend fun addComment(postId: String, text: String, parentId: String) {
-    val user = Firebase.auth.currentUser ?: error("Belum masuk")
-    val name = UserStore.cache[user.uid]?.name?.takeIf { it.isNotBlank() }
-        ?: user.email?.substringBefore("@") ?: "pengguna"
+suspend fun deleteComment(postId: String, c: Comment) {
     val db = Firebase.firestore
     val postRef = db.collection("posts").document(postId)
+    val col = postRef.collection("comments")
+    val replies = if (c.parentId.isEmpty()) {
+        col.whereEqualTo("parentId", c.id).get().await().documents
+    } else {
+        emptyList()
+    }
     val batch = db.batch()
-    batch.set(
-        postRef.collection("comments").document(),
-        mapOf(
-            "authorId" to user.uid,
-            "authorName" to name,
-            "text" to text,
-            "parentId" to parentId,
-            "createdAt" to FieldValue.serverTimestamp(),
-        ),
-    )
-    batch.update(postRef, "commentCount", FieldValue.increment(1))
+    replies.forEach { batch.delete(it.reference) }
+    batch.delete(col.document(c.id))
+    batch.update(postRef, "commentCount", FieldValue.increment(-(1L + replies.size)))
     batch.commit().await()
 }
 
-private fun commentAgo(d: Date?): String =
-    if (d == null) "baru saja"
-    else DateUtils.getRelativeTimeSpanString(
-        d.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS,
-        DateUtils.FORMAT_ABBREV_RELATIVE,
-    ).toString()
-
 @Composable
 private fun CommentRow(c: Comment, reply: Boolean, onReply: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val me = Firebase.auth.currentUser?.uid
+    val post = CommentUi.post
+    val canDelete = me != null && (c.authorId == me || post?.authorId == me)
+    var confirm by remember(c.id) { mutableStateOf(false) }
     val name = displayNameOf(c.authorId, c.author)
-    Row(Modifier.fillMaxWidth().padding(start = if (reply) 46.dp else 0.dp, top = 12.dp)) {
+    val mentionColor = if (Gabsy.dark) Color(0xFF7DB2FF) else Color(0xFF1B5FD6)
+    val body = buildAnnotatedString {
+        val m = Regex("^@\\S+").find(c.text)
+        if (m != null) {
+            withStyle(SpanStyle(color = mentionColor, fontWeight = FontWeight.SemiBold)) { append(m.value) }
+            append(c.text.removePrefix(m.value))
+        } else {
+            append(c.text)
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(start = if (reply) 46.dp else 0.dp, top = 14.dp)) {
         UserAvatar(c.authorId, name, Modifier.size(if (reply) 26.dp else 34.dp))
         Column(Modifier.padding(start = 10.dp).weight(1f)) {
-            Text(
-                buildAnnotatedString {
-                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(name) }
-                    append("  " + c.text)
-                },
-                fontSize = 14.sp,
-            )
-            Row(Modifier.padding(top = 4.dp)) {
-                Text(commentAgo(c.time), fontSize = 12.sp, color = Gabsy.Mute)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                 Text(
-                    "Balas", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Gabsy.Mute,
-                    modifier = Modifier.padding(start = 16.dp).clickable { onReply() },
+                    timeAgoId(c.time), fontSize = 12.sp, color = Gabsy.Mute,
+                    modifier = Modifier.padding(start = 8.dp),
                 )
             }
+            Text(body, fontSize = 15.sp, modifier = Modifier.padding(top = 2.dp))
+            Row(Modifier.padding(top = 6.dp)) {
+                Text(
+                    "Balas", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Gabsy.Mute,
+                    modifier = Modifier.clickable { onReply() },
+                )
+                if (canDelete) {
+                    Text(
+                        "Hapus", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Gabsy.Mute,
+                        modifier = Modifier.padding(start = 16.dp).clickable { confirm = true },
+                    )
+                }
+            }
         }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Hapus komentar?") },
+            text = {
+                Text(
+                    if (c.parentId.isEmpty()) "Balasan di bawah komentar ini ikut terhapus."
+                    else "Komentar ini akan dihapus.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    val pid = post?.id ?: ""
+                    scope.launch { runCatching { deleteComment(pid, c) } }
+                }) { Text("Hapus", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Batal") } },
+        )
     }
 }
 
