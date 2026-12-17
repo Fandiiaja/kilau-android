@@ -18,6 +18,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         UpdateState.tick++
+        MusicState.appResumed()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        MusicState.appPaused()
     }
 
     override fun onNewIntent(intent: Intent) {
