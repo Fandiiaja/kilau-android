@@ -181,7 +181,7 @@ private fun Stat(value: String, label: String, modifier: Modifier = Modifier) {
 @Composable
 private fun Thumb(p: MyPost, modifier: Modifier) {
     val bmp = rememberBase64Bitmap(p.image, sample = 4)
-    Box(modifier.aspectRatio(4f / 5f).background(Gabsy.Panel)) {
+    Box(modifier.aspectRatio(4f / 5f).background(Gabsy.Panel).clickable { DeepLink.postId = p.id }) {
         if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }
