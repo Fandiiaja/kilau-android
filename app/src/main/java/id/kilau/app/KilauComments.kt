@@ -320,3 +320,24 @@ private fun CommentSheet(post: FeedPost) {
         }
     }
 }
+
+suspend fun addComment(postId: String, text: String, parentId: String) {
+    val user = Firebase.auth.currentUser ?: error("Belum masuk")
+    val name = UserStore.cache[user.uid]?.name?.takeIf { it.isNotBlank() }
+        ?: user.email?.substringBefore("@") ?: "pengguna"
+    val db = Firebase.firestore
+    val postRef = db.collection("posts").document(postId)
+    val batch = db.batch()
+    batch.set(
+        postRef.collection("comments").document(),
+        mapOf(
+            "authorId" to user.uid,
+            "authorName" to name,
+            "text" to text,
+            "parentId" to parentId,
+            "createdAt" to FieldValue.serverTimestamp(),
+        ),
+    )
+    batch.update(postRef, "commentCount", FieldValue.increment(1))
+    batch.commit().await()
+}
