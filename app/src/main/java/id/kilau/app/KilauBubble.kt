@@ -34,29 +34,40 @@ suspend fun deleteMessage(room: RoomInfo, m: Msg, isLatest: Boolean) {
 fun BubbleV2(room: RoomInfo, all: List<Msg>, m: Msg, mine: Boolean, group: Boolean) {
     val scope = rememberCoroutineScope()
     var confirm by remember(m.id) { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-        if (group && !mine) {
+    val name = displayNameOf(m.authorId, m.author)
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        if (!mine) {
+            UserAvatar(m.authorId, name, Modifier.size(30.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
+            if (group && !mine) {
+                Text(
+                    name, fontSize = 11.sp, color = Gabsy.Mute,
+                    modifier = Modifier.padding(start = 6.dp, bottom = 2.dp),
+                )
+            }
+            Box(
+                Modifier
+                    .widthIn(max = 260.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (mine) Gabsy.Ink else Gabsy.Panel)
+                    .pointerInput(m.id, mine) {
+                        if (mine) detectTapGestures(onLongPress = { confirm = true })
+                    }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+            ) {
+                Text(m.text, color = if (mine) Gabsy.Bg else Gabsy.Ink, fontSize = 15.sp)
+            }
             Text(
-                displayNameOf(m.authorId, m.author), fontSize = 11.sp, color = Gabsy.Mute,
-                modifier = Modifier.padding(start = 6.dp, bottom = 2.dp),
+                m.time?.let { timeFmt2.format(it) } ?: "", fontSize = 10.sp, color = Gabsy.Mute,
+                modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp),
             )
         }
-        Box(
-            Modifier
-                .widthIn(max = 280.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(if (mine) Gabsy.Ink else Gabsy.Panel)
-                .pointerInput(m.id, mine) {
-                    if (mine) detectTapGestures(onLongPress = { confirm = true })
-                }
-                .padding(horizontal = 14.dp, vertical = 9.dp),
-        ) {
-            Text(m.text, color = if (mine) Gabsy.Bg else Gabsy.Ink, fontSize = 15.sp)
-        }
-        Text(
-            m.time?.let { timeFmt2.format(it) } ?: "", fontSize = 10.sp, color = Gabsy.Mute,
-            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp),
-        )
     }
     if (confirm) {
         AlertDialog(
