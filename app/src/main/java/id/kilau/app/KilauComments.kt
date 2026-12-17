@@ -162,7 +162,9 @@ fun CommentSheetHost() {
     if (post != null) CommentSheet(post)
 }
 
-@Composable
+modifier = Modifier.clickable {
+                            if (text.trim() == "@$replyName") setText("")
+                            replyPa@Composable
 private fun CommentSheet(post: FeedPost) {
     val scope = rememberCoroutineScope()
     val prog = remember(post.id) { Animatable(0f) }
@@ -175,11 +177,13 @@ private fun CommentSheet(post: FeedPost) {
     var replyParent by remember(post.id) { mutableStateOf("") }
     var replyName by remember(post.id) { mutableStateOf("") }
     var busy by remember(post.id) { mutableStateOf(false) }
-    var jump by remember(post.id) { mutableStateOf(false) }
+    var jump by remember(post.id) { mutableStateOf<String?>(null) }
+    var sentAt by remember(post.id) { mutableStateOf(0) }
     var err by remember(post.id) { mutableStateOf<String?>(null) }
 
     val list = comments
-    val tops = list?.filter { it.parentId.isEmpty() }.orEmpty()
+    val tops = list?.filter { it.parentId.isEmpty() }
+        ?.sortedByDescending { it.time?.time ?: Long.MAX_VALUE }.orEmpty()
     val replies = list?.filter { it.parentId.isNotEmpty() }?.groupBy { it.parentId }.orEmpty()
 
     fun setText(v: String) {
@@ -195,9 +199,11 @@ private fun CommentSheet(post: FeedPost) {
     }
     LaunchedEffect(post.id) { prog.animateTo(1f, tween(320)) }
     LaunchedEffect(list?.size) {
-        if (jump && tops.isNotEmpty()) {
-            jump = false
-            listState.animateScrollToItem(tops.size - 1)
+        val j = jump
+        if (j != null && (list?.size ?: 0) > sentAt) {
+            jump = null
+            val idx = if (j.isEmpty()) 0 else tops.indexOfFirst { it.id == j }.coerceAtLeast(0)
+            listState.animateScrollToItem(idx)
         }
     }
     BackHandler { close() }
@@ -213,15 +219,17 @@ private fun CommentSheet(post: FeedPost) {
         if (replyName.isNotEmpty() && t == "@$replyName") return
         busy = true
         err = null
+        sentAt = list?.size ?: 0
+        jump = replyParent
         scope.launch {
             try {
                 withTimeout(20_000) { addComment(post.id, t, replyParent) }
                 setText("")
                 replyParent = ""
                 replyName = ""
-                jump = true
             } catch (e: Exception) {
                 err = "Gagal mengirim: ${e.message}"
+                jump = null
             } finally {
                 busy = false
             }
