@@ -15,6 +15,11 @@ class MainActivity : ComponentActivity() {
         setContent { AuthGate() }
     }
 
+    override fun onResume() {
+        super.onResume()
+        UpdateState.tick++
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
