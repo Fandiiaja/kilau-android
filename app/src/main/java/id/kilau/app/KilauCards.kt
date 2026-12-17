@@ -139,7 +139,7 @@ fun PostCardV2(p: FeedPost) {
                 shownName, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                 modifier = Modifier.padding(start = 10.dp).weight(1f),
             )
-            Text(agoShort(p.createdAt), fontSize = 12.sp, color = Gabsy.Mute)
+            Text(agoShort(p.createdAt), fontSize = 12.sp, color = Gabsy.Mute); OwnerMenu(p)
         }
         PostPhoto(bmp, burst) {
             if (!liked) {
