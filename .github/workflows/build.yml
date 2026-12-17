@@ -23,7 +23,7 @@ jobs:
         with:
           gradle-version: "8.10.2"
       - name: Build debug APK
-         run: gradle assembleDebug --no-daemon -PbuildNumber=${{ github.run_number }} -PyoutubeKey=${{ secrets.YOUTUBE_API_KEY }}
+        run: gradle assembleDebug --no-daemon -PbuildNumber=${{ github.run_number }} -PyoutubeKey=${{ secrets.YOUTUBE_API_KEY }}
       - name: Tulis catatan rilis
         run: printf 'build=%s\n%s\n' "${{ github.run_number }}" "$NOTES" > notes.txt
         env:
