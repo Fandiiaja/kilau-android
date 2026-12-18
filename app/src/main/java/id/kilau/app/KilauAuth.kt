@@ -82,7 +82,7 @@ fun AuthScreen() {
             val soft = MaterialTheme.colorScheme.onBackground.copy(alpha = .6f)
 
             Column(
-                MModifier.fillMaxSize().systemBarsPadding().imePadding().padding(28.dp),
+                Modifier.fillMaxSize().systemBarsPadding().imePadding().padding(28.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
