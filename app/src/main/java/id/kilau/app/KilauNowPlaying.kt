@@ -1,13 +1,16 @@
 package id.kilau.app
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -45,7 +48,7 @@ private fun fmtTime(ms: Long): String {
 }
 
 @Composable
-fun NowPlayingScreen() {
+fun NowPlayingScreen(embedded: Boolean = false) {
     val track = MusicState.current ?: return
     val thumb = rememberThumb(track.thumb)
     val nowMs by produceState(System.currentTimeMillis()) {
@@ -76,15 +79,19 @@ fun NowPlayingScreen() {
         modifier = Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(Color(0xFF4A2F2A), Color(0xFF1A1414), Color(0xFF0B0B0B))))
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = if (embedded) 110.dp else 12.dp),
     ) {
         // Bar atas
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { MusicState.nowPlayingOpen = false }) {
-                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Tutup", tint = Color.White)
+            if (embedded) {
+                Spacer(Modifier.size(48.dp))
+            } else {
+                IconButton(onClick = { MusicState.nowPlayingOpen = false }) {
+                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Tutup", tint = Color.White)
+                }
             }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Lagu sekarang", color = Color.White.copy(alpha = .7f), fontSize = 12.sp)
@@ -147,8 +154,20 @@ fun NowPlayingScreen() {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            TextButton(onClick = { showLyrics = !showLyrics }) {
-                Text(if (showLyrics) "Cover" else "Lirik", color = Color.White, fontWeight = FontWeight.SemiBold)
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(if (showLyrics) Color.White else Color.White.copy(alpha = .14f))
+                    .clickable { showLyrics = !showLyrics },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "Aa",
+                    color = if (showLyrics) Color.Black else Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                )
             }
         }
 
@@ -245,41 +264,63 @@ private fun LyricsArea(
     note: String,
     loading: Boolean,
     active: Int,
-    listState: androidx.compose.foundation.lazy.LazyListState,
+    listState: LazyListState,
 ) {
-    when {
-        loading -> Text("Memuat lirik...", color = Color.White.copy(alpha = .7f), textAlign = TextAlign.Center)
-        lines.isNotEmpty() -> LazyColumn(
-            state = listState,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 120.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            itemsIndexed(lines) { i, line ->
-                val isActive = i == active
-                Text(
-                    text = line.text.ifBlank { "♪" },
-                    color = if (isActive) Color.White else Color.White.copy(alpha = .4f),
-                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.SemiBold,
-                    fontSize = if (isActive) 24.sp else 20.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { MusicState.seekTo(line.timeMs / 1000.0) }
-                        .padding(vertical = 10.dp, horizontal = 8.dp),
-                )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val pad = maxHeight * 0.4f
+        when {
+            loading -> Text(
+                "Memuat lirik...",
+                color = Color.White.copy(alpha = .7f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center),
+            )
+            lines.isNotEmpty() -> LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(top = pad, bottom = pad),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                itemsIndexed(lines) { i, line ->
+                    val target = when {
+                        i == active -> 1f
+                        i < active -> .30f
+                        else -> .45f
+                    }
+                    val alpha by animateFloatAsState(targetValue = target, label = "lyricAlpha")
+                    Text(
+                        text = line.text.ifBlank { "♪" },
+                        color = Color.White.copy(alpha = alpha),
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 28.sp,
+                        lineHeight = 36.sp,
+                        textAlign = TextAlign.Start,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { MusicState.seekTo(line.timeMs / 1000.0) }
+                            .padding(vertical = 10.dp, horizontal = 12.dp),
+                    )
+                }
             }
-        }
-        plain.isNotBlank() -> LazyColumn(
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 24.dp),
-        ) {
-            item {
-                Text(plain, color = Color.White, fontSize = 18.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+            plain.isNotBlank() -> LazyColumn(
+                contentPadding = PaddingValues(vertical = 24.dp, horizontal = 12.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                item {
+                    Text(
+                        plain,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 22.sp,
+                        lineHeight = 34.sp,
+                    )
+                }
             }
+            else -> Text(
+                note.ifBlank { "Lirik belum tersedia." },
+                color = Color.White.copy(alpha = .7f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center).padding(24.dp),
+            )
         }
-        else -> Text(
-            note.ifBlank { "Lirik belum tersedia." },
-            color = Color.White.copy(alpha = .7f),
-            textAlign = TextAlign.Center,
-        )
     }
 }
