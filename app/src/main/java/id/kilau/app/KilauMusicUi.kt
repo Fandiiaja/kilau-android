@@ -1,5 +1,7 @@
 package id.kilau.app
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -81,7 +83,7 @@ private fun MusicTabs(sel: Int, onSel: (Int) -> Unit) {
 @Composable
 private fun Credit() {
     Text(
-        "Lagu dari YouTube. Lirik dari LRCLIB.", fontSize = 11.sp, color = Gabsy.Mute,
+        "Lagu dari YouTube. Lirik dari LRCLIB dan Better Lyrics.", fontSize = 11.sp, color = Gabsy.Mute,
         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(16.dp),
     )
 }
@@ -90,7 +92,32 @@ private fun Credit() {
 private fun NowPlayingTab(modifier: Modifier) {
     val cur = MusicState.current
     val upNext = MusicState.queue.drop(MusicState.qIndex + 1)
+    val coverBmp = rememberThumb(cur?.thumb ?: "")
     Column(modifier) {
+        if (cur != null) {
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .size(220.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Gabsy.Panel)
+                        .clickable { MusicState.nowPlayingOpen = true },
+                ) {
+                    if (coverBmp != null) {
+                        Image(
+                            bitmap = coverBmp,
+                            contentDescription = cur.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+            TextButton(
+                onClick = { MusicState.nowPlayingOpen = true },
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            ) { Text("Buka pemutar") }
+        }
         Text(
             cur?.title ?: "Belum ada lagu. Buka tab Cari lalu pilih lagu.",
             fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -257,23 +284,17 @@ fun MusicScreen() {
         scope.launch { if (id != null) MusicState.playLink(id) else MusicState.search(t) }
     }
 
+    BackHandler(enabled = MusicState.nowPlayingOpen) { MusicState.nowPlayingOpen = false }
+
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().then(if (tab == 1) Modifier.background(lyricsBrush()) else Modifier).statusBarsPadding()) {
         Text(
             "Musik", fontWeight = FontWeight.ExtraBold, fontSize = 26.sp,
             modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp),
         )
         MusicTabs(tab) { MusicState.tab = it }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val full = tab == 0
-            val w = if (full) maxWidth else 200.dp
-            val h = if (full) maxOf(200.dp, maxWidth * 9f / 16f) else 200.dp
-            Box(
-                Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                PlayerBox(Modifier.size(w, h).clip(RoundedCornerShape(if (full) 0.dp else 16.dp)))
-            }
-        }
+        // Pemutar YouTube tetap aktif di sini, tampilannya memakai cover.
+        PlayerBox(Modifier.size(1.dp))
         MusicState.msg?.let {
             Text(
                 it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
@@ -282,8 +303,13 @@ fun MusicScreen() {
         }
         when (tab) {
             0 -> NowPlayingTab(Modifier.weight(1f).fillMaxWidth())
-            1 -> LyricsTab2(Modifier.weight(1f).fillMaxWidth())
+            1 -> LyricsTab(Modifier.weight(1f).fillMaxWidth())
             else -> SearchTab(q, { q = it }, { submit() }, Modifier.weight(1f).fillMaxWidth())
         }
+    }
+
+    AnimatedVisibility(visible = MusicState.nowPlayingOpen) {
+        NowPlayingScreen()
+    }
     }
 }
