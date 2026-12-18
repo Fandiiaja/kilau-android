@@ -1,6 +1,16 @@
 package id.kilau.app
 
 import androidx.compose.foundation.Image
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.lazy.items
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -89,16 +99,78 @@ private fun Credit() {
 @Composable
 private fun NowPlayingTab(modifier: Modifier) {
     val cur = MusicState.current
-    Box(modifier) {
-        if (cur != null) {
-            NowPlayingScreen(embedded = true)
-        } else {
-            Text(
-                "Belum ada lagu. Buka tab Cari lalu pilih lagu.",
-                color = Gabsy.Mute,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.Center).padding(32.dp),
-            )
+    val upNext = MusicState.queue.drop(MusicState.qIndex + 1)
+    val coverBmp = rememberThumb(cur?.thumb ?: "")
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 120.dp),
+    ) {
+        item {
+            if (cur == null) {
+                Text(
+                    "Belum ada lagu. Buka tab Cari lalu pilih lagu.",
+                    color = Gabsy.Mute,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
+                )
+            } else {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Gabsy.Panel)
+                        .clickable { MusicState.nowPlayingOpen = true }
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (coverBmp != null) {
+                        Image(
+                            bitmap = coverBmp,
+                            contentDescription = cur.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)),
+                        )
+                    } else {
+                        Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF333333)))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(cur.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(cur.channel, color = Gabsy.Mute, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(onClick = { MusicState.togglePlay() }) {
+                        Icon(
+                            if (MusicState.pState == 1) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = "Putar atau jeda",
+                        )
+                    }
+                }
+                if (upNext.isNotEmpty()) {
+                    Text(
+                        "Berikutnya",
+                        color = Gabsy.Mute,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 22.dp, bottom = 8.dp),
+                    )
+                }
+            }
+        }
+        items(upNext) { t ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { MusicState.play(MusicState.queue, MusicState.queue.indexOf(t)) }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    t.title,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }
@@ -168,6 +240,9 @@ fun MusicScreen() {
         scope.launch { if (id != null) MusicState.playLink(id) else MusicState.search(t) }
     }
 
+    BackHandler(enabled = MusicState.nowPlayingOpen) { MusicState.nowPlayingOpen = false }
+
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Text(
             "Musik", fontWeight = FontWeight.ExtraBold, fontSize = 26.sp,
@@ -186,5 +261,14 @@ fun MusicScreen() {
             0 -> NowPlayingTab(Modifier.weight(1f).fillMaxWidth())
             else -> SearchTab(q, { q = it }, { submit() }, Modifier.weight(1f).fillMaxWidth())
         }
+    }
+
+    AnimatedVisibility(
+        visible = MusicState.nowPlayingOpen,
+        enter = slideInVertically { it } + fadeIn(),
+        exit = slideOutVertically { it } + fadeOut(),
+    ) {
+        NowPlayingScreen()
+    }
     }
 }
