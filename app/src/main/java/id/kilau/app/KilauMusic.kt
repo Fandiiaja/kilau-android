@@ -90,7 +90,7 @@ private fun parseLrc(s: String): List<LyricLine> {
 }
 
 private fun cleanForSearch(t: String): String {
-    var s = t.replace(Regex("\\(.*?\\)|\\[.*?]|\\{.*?}"), " ")
+    var s = t.replace(Regex("\\(.*?\\)|\\[.*?\\]|\\{.*?\\}"), " ")
     s = s.replace(
         Regex("(?i)\\b(official|music video|lyric video|lyrics|lirik|video|audio|remastered|remaster|hd|hq)\\b"),
         " ",
@@ -100,7 +100,34 @@ private fun cleanForSearch(t: String): String {
     return s.replace(Regex("\\s+"), " ").trim()
 }
 
+// ---------- Lirik (Better Lyrics / Kugou, cadangan) ----------
+
+private fun lookupBetterLyricsKugou(t: Track, durS: Double): Triple<List<LyricLine>, String, String>? {
+    val title = cleanForSearch(t.title)
+    if (title.isEmpty()) return null
+    val artist = cleanForSearch(t.channel.replace(Regex("(?i)\\s*-\\s*topic|vevo|official"), " "))
+        .ifEmpty { title }
+    val url = "https://api.betterlyrics.org/kugou/getLyrics?s=" +
+        URLEncoder.encode(title, "UTF-8") +
+        "&a=" + URLEncoder.encode(artist, "UTF-8") +
+        (if (durS > 0) "&d=" + Math.round(durS) else "")
+    val body = httpGet(url, "Gabsy/1.0 (github.com/Fandiiaja/kilau-android)")
+    val lrc = JSONObject(body).str("lyrics")
+    val synced = parseLrc(lrc)
+    if (synced.isEmpty()) return null
+    return Triple(synced, synced.joinToString("\n") { it.text }, "Sumber lirik: Better Lyrics (Kugou)")
+}
+
+// Coba LRCLIB dulu. Kalau tidak ada lirik tersinkron, coba sumber cadangan.
 private fun lookup(t: Track, durS: Double): Triple<List<LyricLine>, String, String> {
+    val a = runCatching { lookupLrclib(t, durS) }.getOrNull()
+    if (a != null && a.first.isNotEmpty()) return a
+    val b = runCatching { lookupBetterLyricsKugou(t, durS) }.getOrNull()
+    if (b != null) return b
+    return a ?: Triple(emptyList(), "", "Lirik tidak ditemukan di semua sumber.")
+}
+
+private fun lookupLrclib(t: Track, durS: Double): Triple<List<LyricLine>, String, String> {
     val title = cleanForSearch(t.title)
     val chan = cleanForSearch(t.channel.replace(Regex("(?i)\\s*-\\s*topic|vevo|official"), " "))
     val queries = listOf(title, "$title $chan").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -156,7 +183,7 @@ object LyricsState {
     suspend fun fetch(t: Track, durS: Double) {
         loading = true
         try {
-            val r = withContext(Dispatchers.IO) { lookupV2(t, durS) }
+            val r = withContext(Dispatchers.IO) { lookup(t, durS) }
             if (MusicState.current?.id == t.id) {
                 synced = r.first
                 plain = r.second
@@ -165,7 +192,7 @@ object LyricsState {
         } catch (e: Exception) {
             synced = emptyList()
             plain = ""
-           note = "Gagal memuat lirik: ${e.message}"
+            note = "Gagal memuat lirik."
         } finally {
             loading = false
         }
@@ -191,6 +218,7 @@ object MusicState {
     @Volatile var web: WebView? = null
     @Volatile var ready = false
     @Volatile var pending: String? = null
+    var nowPlayingOpen by mutableStateOf(false)
     private val cache = HashMap<String, List<Track>>()
 
     private fun js(code: String) {
@@ -211,7 +239,6 @@ object MusicState {
         posMs = 0L
         durS = 0.0
         LyricsState.reset()
-       lyricOffsetMs = 0L
         load(list[i].id)
     }
 
@@ -227,6 +254,10 @@ object MusicState {
 
     fun seekTo(sec: Double) {
         js("gpSeek($sec)")
+    }
+
+    fun togglePlay() {
+        js(if (pState == 1) "gpPause()" else "gpPlay()")
     }
 
     fun onReady() {
@@ -338,7 +369,7 @@ class PlayerBridge {
     @JavascriptInterface
     fun onTime(t: Double, d: Double, s: Double) {
         MusicState.posMs = (t * 1000).toLong()
-        MusicState.posAt = android.os.SystemClock.uptimeMillis()     
+        MusicState.posAt = System.currentTimeMillis()
         MusicState.durS = d
         MusicState.pState = s.toInt()
     }
