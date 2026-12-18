@@ -8,56 +8,40 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class Track(val id: String, val title: String, val channel: String, val thumb: String)
 
+class LyricLine(val timeMs: Long, val text: String)
+
 private const val API = "https://www.googleapis.com/youtube/v3/"
 
-private fun httpGet(u: String): String {
+private fun httpGet(u: String, ua: String = "gabsy-app"): String {
     val c = URL(u).openConnection() as HttpURLConnection
     try {
         c.connectTimeout = 8000
         c.readTimeout = 8000
-        c.setRequestProperty("User-Agent", "gabsy-app")
+        c.setRequestProperty("User-Agent", ua)
         val stream = if (c.responseCode in 200..299) c.inputStream else c.errorStream
         return stream?.bufferedReader()?.use { it.readText() } ?: ""
     } finally {
         c.disconnect()
     }
 }
+
+private fun JSONObject.str(k: String): String = if (isNull(k)) "" else optString(k, "")
 
 private fun clean(s: String): String = Html.fromHtml(s, Html.FROM_HTML_MODE_LEGACY).toString()
 
@@ -89,6 +73,107 @@ private fun parseVideos(json: String): List<Track> {
     return out
 }
 
+// ---------- Lirik (LRCLIB) ----------
+
+private val lrcRe = Regex("^\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?]\\s*(.*)$")
+
+private fun parseLrc(s: String): List<LyricLine> {
+    val out = ArrayList<LyricLine>()
+    for (raw in s.lines()) {
+        val m = lrcRe.find(raw.trim()) ?: continue
+        val g = m.groupValues
+        val frac = g[3].padEnd(3, '0').take(3).toLongOrNull() ?: 0L
+        val ms = g[1].toLong() * 60000L + g[2].toLong() * 1000L + frac
+        out.add(LyricLine(ms, g[4].trim()))
+    }
+    return out.sortedBy { it.timeMs }
+}
+
+private fun cleanForSearch(t: String): String {
+    var s = t.replace(Regex("\\(.*?\\)|\\[.*?]|\\{.*?}"), " ")
+    s = s.replace(
+        Regex("(?i)\\b(official|music video|lyric video|lyrics|lirik|video|audio|remastered|remaster|hd|hq)\\b"),
+        " ",
+    )
+    s = s.replace(Regex("(?i)\\b(feat|ft)\\b.*"), " ")
+    s = s.replace(Regex("[-\u2013\u2014|:]"), " ")
+    return s.replace(Regex("\\s+"), " ").trim()
+}
+
+private fun lookup(t: Track, durS: Double): Triple<List<LyricLine>, String, String> {
+    val title = cleanForSearch(t.title)
+    val chan = cleanForSearch(t.channel.replace(Regex("(?i)\\s*-\\s*topic|vevo|official"), " "))
+    val queries = listOf(title, "$title $chan").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    var best: JSONObject? = null
+    var bestScore = Double.MAX_VALUE
+    for (q in queries) {
+        val body = httpGet(
+            "https://lrclib.net/api/search?q=" + URLEncoder.encode(q, "UTF-8"),
+            "Gabsy/1.0 (github.com/Fandiiaja/kilau-android)",
+        )
+        val arr = runCatching { JSONArray(body) }.getOrNull() ?: continue
+        for (i in 0 until minOf(arr.length(), 10)) {
+            val o = arr.getJSONObject(i)
+            if (o.optBoolean("instrumental", false)) continue
+            val hasSync = o.str("syncedLyrics").isNotBlank()
+            val hasPlain = o.str("plainLyrics").isNotBlank()
+            if (!hasSync && !hasPlain) continue
+            val diff = if (durS > 0) Math.abs(o.optDouble("duration", 0.0) - durS) else 0.0
+            val score = diff - (if (hasSync) 2.0 else 0.0)
+            if (score < bestScore) {
+                best = o
+                bestScore = score
+            }
+        }
+        if (best != null && bestScore <= 6.0) break
+    }
+    val b = best ?: return Triple(emptyList(), "", "Lirik tidak ditemukan untuk lagu ini.")
+    val diff = if (durS > 0) Math.abs(b.optDouble("duration", 0.0) - durS) else 0.0
+    val okTime = durS <= 0 || diff <= 6.0
+    val syncRaw = b.str("syncedLyrics")
+    val synced = if (okTime && syncRaw.isNotBlank()) parseLrc(syncRaw) else emptyList()
+    var plain = b.str("plainLyrics")
+    if (plain.isBlank() && syncRaw.isNotBlank()) plain = parseLrc(syncRaw).joinToString("\n") { it.text }
+    val note = if (!okTime && syncRaw.isNotBlank()) {
+        "Waktu lirik mungkin tidak cocok dengan video ini, jadi tidak disinkronkan."
+    } else ""
+    return Triple(synced, plain, note)
+}
+
+object LyricsState {
+    var loading by mutableStateOf(false)
+    var synced by mutableStateOf<List<LyricLine>>(emptyList())
+    var plain by mutableStateOf("")
+    var note by mutableStateOf("")
+
+    fun reset() {
+        loading = true
+        synced = emptyList()
+        plain = ""
+        note = ""
+    }
+
+    suspend fun fetch(t: Track, durS: Double) {
+        loading = true
+        try {
+            val r = withContext(Dispatchers.IO) { lookup(t, durS) }
+            if (MusicState.current?.id == t.id) {
+                synced = r.first
+                plain = r.second
+                note = r.third
+            }
+        } catch (e: Exception) {
+            synced = emptyList()
+            plain = ""
+            note = "Gagal memuat lirik."
+        } finally {
+            loading = false
+        }
+    }
+}
+
+// ---------- Status pemutar ----------
+
 object MusicState {
     var results by mutableStateOf<List<Track>>(emptyList())
     var heading by mutableStateOf("Populer sekarang")
@@ -97,6 +182,10 @@ object MusicState {
     var current by mutableStateOf<Track?>(null)
     var loading by mutableStateOf(false)
     var msg by mutableStateOf<String?>(null)
+    var tab by mutableIntStateOf(0)
+    var posMs by mutableLongStateOf(0L)
+    var durS by mutableDoubleStateOf(0.0)
+    var pState by mutableIntStateOf(-1)
     @Volatile var web: WebView? = null
     @Volatile var ready = false
     @Volatile var pending: String? = null
@@ -117,6 +206,9 @@ object MusicState {
         queue = list
         qIndex = i
         current = list[i]
+        posMs = 0L
+        durS = 0.0
+        LyricsState.reset()
         load(list[i].id)
     }
 
@@ -128,6 +220,10 @@ object MusicState {
     fun prev() {
         val p = qIndex - 1
         if (p >= 0) play(queue, p)
+    }
+
+    fun seekTo(sec: Double) {
+        js("gpSeek($sec)")
     }
 
     fun onReady() {
@@ -226,21 +322,61 @@ object MusicState {
 
 class PlayerBridge {
     @JavascriptInterface
-    fun onReady() = MusicState.onReady()
+    fun onReady() {
+        MusicState.onReady()
+    }
 
     @JavascriptInterface
     fun onState(s: Double) {
+        MusicState.pState = s.toInt()
         if (s.toInt() == 0) MusicState.next()
     }
 
     @JavascriptInterface
-    fun onError(c: Double) = MusicState.onError()
+    fun onTime(t: Double, d: Double, s: Double) {
+        MusicState.posMs = (t * 1000).toLong()
+        MusicState.durS = d
+        MusicState.pState = s.toInt()
+    }
+
+    @JavascriptInterface
+    fun onError(c: Double) {
+        MusicState.onError()
+    }
 }
+
+private val PLAYER_HTML = """
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p{position:absolute;top:0;left:0;width:100%;height:100%}</style>
+</head><body><div id="p"></div>
+<script>
+var pl=null,ready=false,pendId=null;
+function cb(n,a){try{if(window.Android&&Android[n]){Android[n].apply(Android,a||[]);}}catch(e){}}
+function onYouTubeIframeAPIReady(){
+ pl=new YT.Player('p',{width:'100%',height:'100%',
+  playerVars:{playsinline:1,rel:0,fs:0,iv_load_policy:3,origin:location.origin},
+  events:{
+   onReady:function(){ready=true;cb('onReady');if(pendId){gpLoad(pendId);pendId=null;}},
+   onStateChange:function(e){cb('onState',[e.data]);},
+   onError:function(e){cb('onError',[e.data]);}
+  }});
+}
+function gpLoad(id){if(!ready){pendId=id;return;}pl.loadVideoById(id);}
+function gpCue(id){if(ready){pl.cueVideoById(id);}}
+function gpPlay(){if(ready){pl.playVideo();}}
+function gpPause(){if(ready){pl.pauseVideo();}}
+function gpSeek(s){if(ready){pl.seekTo(s,true);}}
+setInterval(function(){if(ready&&pl&&pl.getCurrentTime){cb('onTime',[pl.getCurrentTime()||0,pl.getDuration()||0,pl.getPlayerState()]);}},500);
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body></html>
+""".trimIndent()
 
 private val thumbCache = HashMap<String, ImageBitmap>()
 
 @Composable
-private fun rememberThumb(url: String): ImageBitmap? {
+fun rememberThumb(url: String): ImageBitmap? {
     val bmp by produceState<ImageBitmap?>(thumbCache[url], url) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
@@ -255,7 +391,7 @@ private fun rememberThumb(url: String): ImageBitmap? {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun PlayerBox(modifier: Modifier) {
+fun PlayerBox(modifier: Modifier) {
     val ctx = LocalContext.current
     val web = remember {
         WebView(ctx).apply {
@@ -266,7 +402,7 @@ private fun PlayerBox(modifier: Modifier) {
             webChromeClient = WebChromeClient()
             webViewClient = WebViewClient()
             addJavascriptInterface(PlayerBridge(), "Android")
-            loadUrl(SITE + "player.html")
+            loadDataWithBaseURL("https://id.kilau.app", PLAYER_HTML, "text/html", "UTF-8", null)
         }
     }
     DisposableEffect(web) {
@@ -281,122 +417,4 @@ private fun PlayerBox(modifier: Modifier) {
         }
     }
     AndroidView(factory = { web }, modifier = modifier)
-}
-
-@Composable
-private fun TrackRow(t: Track, selected: Boolean, onClick: () -> Unit) {
-    val bmp = rememberThumb(t.thumb)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(if (selected) Gabsy.Ink.copy(alpha = .08f) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(width = 96.dp, height = 54.dp).clip(RoundedCornerShape(8.dp)).background(Gabsy.Panel)) {
-            if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
-        Column(Modifier.padding(start = 12.dp).weight(1f)) {
-            Text(
-                t.title, fontSize = 14.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
-            Text(t.channel, fontSize = 12.sp, color = Gabsy.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-fun MusicScreen() {
-    val scope = rememberCoroutineScope()
-    var q by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
-        if (MusicState.results.isEmpty()) MusicState.popular()
-    }
-    fun submit() {
-        val t = q.trim()
-        if (t.isEmpty()) {
-            scope.launch { MusicState.popular() }
-            return
-        }
-        val id = videoIdOf(t)
-        scope.launch { if (id != null) MusicState.playLink(id) else MusicState.search(t) }
-    }
-    val cur = MusicState.current
-
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Text(
-            "Musik", fontWeight = FontWeight.ExtraBold, fontSize = 26.sp,
-            modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 8.dp),
-        )
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = q,
-                onValueChange = { q = it },
-                placeholder = { Text("Cari lagu atau tempel tautan") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submit() }),
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = { submit() }) { Text("Cari") }
-        }
-        PlayerBox(
-            Modifier
-                .padding(horizontal = 20.dp, vertical = 12.dp)
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .clip(RoundedCornerShape(16.dp)),
-        )
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    cur?.title ?: "Pilih lagu untuk diputar",
-                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-                if (cur != null) {
-                    Text(cur.channel, fontSize = 12.sp, color = Gabsy.Mute, maxLines = 1)
-                }
-            }
-            TextButton(onClick = { MusicState.prev() }, enabled = MusicState.qIndex > 0) {
-                Text("‹", fontSize = 28.sp)
-            }
-            TextButton(
-                onClick = { MusicState.next() },
-                enabled = MusicState.qIndex in 0 until MusicState.queue.size - 1,
-            ) { Text("›", fontSize = 28.sp) }
-        }
-        HorizontalDivider(color = Gabsy.Line, modifier = Modifier.padding(top = 8.dp))
-        Text(
-            MusicState.heading, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Gabsy.Mute,
-            modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 2.dp),
-        )
-        MusicState.msg?.let {
-            Text(
-                it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-            )
-        }
-        if (MusicState.loading) {
-            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-        } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 140.dp)) {
-                itemsIndexed(MusicState.results, key = { _, t -> t.id }) { i, t ->
-                    TrackRow(t, cur?.id == t.id) { MusicState.play(MusicState.results, i) }
-                }
-                item {
-                    Text(
-                        "Diputar lewat YouTube", fontSize = 11.sp, color = Gabsy.Mute,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    )
-                }
-            }
-        }
-    }
 }
