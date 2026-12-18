@@ -1,5 +1,6 @@
 package id.kilau.app
 
+import androidx.compose.foundation.layout.imePadding
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -172,7 +173,7 @@ fun KilauApp() {
     KilauTheme {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             var tab by remember { mutableIntStateOf(0) }
-            Box(Modifier.fillMaxSize()) {
+             Box(Modifier.fillMaxSize().imePadding()) {
                 when (tab) {
                     0 -> HomeScreen()
                     1 -> MusicScreen()
@@ -181,7 +182,7 @@ fun KilauApp() {
                     else -> ProfileScreen()
                 }
                              PeopleHost(); PostViewerHost()
-                NavBar(tab, { tab = it; PeopleUi.closeAll() }, Modifier.align(Alignment.BottomCenter))
+                if (!imeShown()) NavBar(tab, { tab = it; PeopleUi.closeAll() }, Modifier.align(Alignment.BottomCenter))
 CommentSheetHost(); ShareHost(); ChatHost(); UpdateHost()
             }
         }
