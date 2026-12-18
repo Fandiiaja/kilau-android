@@ -168,7 +168,7 @@ fun ChatRoomScreen(room: RoomInfo) {
 
     Column(Modifier.fillMaxSize().background(Gabsy.Bg).statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().navUnlessIme().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
