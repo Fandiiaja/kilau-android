@@ -156,7 +156,7 @@ object LyricsState {
     suspend fun fetch(t: Track, durS: Double) {
         loading = true
         try {
-            val r = withContext(Dispatchers.IO) { lookup(t, durS) }
+            val r = withContext(Dispatchers.IO) { lookupV2(t, durS) }
             if (MusicState.current?.id == t.id) {
                 synced = r.first
                 plain = r.second
@@ -165,7 +165,7 @@ object LyricsState {
         } catch (e: Exception) {
             synced = emptyList()
             plain = ""
-            note = "Gagal memuat lirik."
+           note = "Gagal memuat lirik: ${e.message}"
         } finally {
             loading = false
         }
@@ -186,6 +186,8 @@ object MusicState {
     var posMs by mutableLongStateOf(0L)
     var durS by mutableDoubleStateOf(0.0)
     var pState by mutableIntStateOf(-1)
+    @Volatile var posAt = 0L
+    var lyricOffsetMs by mutableLongStateOf(0L)
     @Volatile var web: WebView? = null
     @Volatile var ready = false
     @Volatile var pending: String? = null
@@ -209,6 +211,7 @@ object MusicState {
         posMs = 0L
         durS = 0.0
         LyricsState.reset()
+       lyricOffsetMs = 0L
         load(list[i].id)
     }
 
@@ -335,6 +338,7 @@ class PlayerBridge {
     @JavascriptInterface
     fun onTime(t: Double, d: Double, s: Double) {
         MusicState.posMs = (t * 1000).toLong()
+        MusicState.posAt = android.os.SystemClock.uptimeMillis()     
         MusicState.durS = d
         MusicState.pState = s.toInt()
     }
