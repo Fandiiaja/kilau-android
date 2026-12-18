@@ -21,6 +21,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -33,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.firestore
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +47,12 @@ import kotlinx.coroutines.withContext
 
 // ---------- Data profil pengguna ----------
 
-data class UserDoc(val name: String = "", val bio: String = "", val photo: String = "")
+data class UserDoc(
+    val name: String = "",
+    val bio: String = "",
+    val photo: String = "",
+    val verified: Boolean = false,
+)
 
 object UserStore {
     val cache = mutableStateMapOf<String, UserDoc>()
@@ -53,6 +64,7 @@ object UserStore {
             snap.getString("displayName") ?: "",
             snap.getString("bio") ?: "",
             snap.getString("photo") ?: "",
+            snap.getBoolean("verified") ?: false,
         )
         cache[uid] = d
         return d
@@ -60,9 +72,12 @@ object UserStore {
 
     suspend fun save(uid: String, d: UserDoc) {
         Firebase.firestore.collection("users").document(uid)
-                 .set(mapOf("displayName" to d.name, "bio" to d.bio, "photo" to d.photo, "nameLower" to d.name.lowercase()))
+            .set(
+                mapOf("displayName" to d.name, "bio" to d.bio, "photo" to d.photo, "nameLower" to d.name.lowercase()),
+                SetOptions.merge(),
+            )
             .await()
-        cache[uid] = d
+        cache[uid] = d.copy(verified = cache[uid]?.verified ?: false)
     }
 }
 
@@ -186,6 +201,35 @@ private fun Thumb(p: MyPost, modifier: Modifier) {
     }
 }
 
+@Composable
+fun NameWithBadge(
+    name: String,
+    verified: Boolean,
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = 16.sp,
+    fontWeight: FontWeight = FontWeight.SemiBold,
+    maxLines: Int = Int.MAX_VALUE,
+) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            name,
+            fontWeight = fontWeight,
+            fontSize = fontSize,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (verified) {
+            Icon(
+                Icons.Filled.CheckCircle,
+                contentDescription = "Terverifikasi",
+                tint = Color(0xFFFFC107),
+                modifier = Modifier.padding(start = 4.dp).size(16.dp),
+            )
+        }
+    }
+}
+
 // ---------- Halaman profil ----------
 
 @Composable
@@ -222,6 +266,7 @@ private fun ProfileMain(uid: String, email: String, onSettings: () -> Unit, onEd
     val doc = UserStore.cache[uid]
     val name = doc?.name?.takeIf { it.isNotBlank() } ?: email.substringBefore("@").ifBlank { "pengguna" }
     val bio = doc?.bio.orEmpty()
+    val verified = doc?.verified == true
     val photo = rememberBase64Bitmap(doc?.photo.orEmpty())
     val posts by rememberMyPosts(uid)
     val totalLikes = posts?.sumOf { it.likes } ?: 0L
@@ -231,7 +276,7 @@ private fun ProfileMain(uid: String, email: String, onSettings: () -> Unit, onEd
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(name, fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 1, modifier = Modifier.weight(1f))
+            NameWithBadge(name, verified, Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             MenuButton(onSettings)
         }
         Column(
@@ -259,7 +304,7 @@ private fun ProfileMain(uid: String, email: String, onSettings: () -> Unit, onEd
                 Stat(FollowState.ids.size.toString(), "Mengikuti", Modifier.weight(1f))
             }
             HorizontalDivider(color = Gabsy.Line)
-            Text(name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.padding(top = 16.dp))
+            NameWithBadge(name, verified, Modifier.padding(top = 16.dp))
             Text(
                 if (bio.isBlank()) "Belum ada bio" else bio,
                 fontSize = 14.sp, color = Gabsy.Mute, modifier = Modifier.padding(top = 2.dp),
