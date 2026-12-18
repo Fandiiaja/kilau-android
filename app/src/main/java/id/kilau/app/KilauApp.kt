@@ -182,7 +182,14 @@ fun KilauApp() {
                     else -> ProfileScreen()
                 }
                              PeopleHost(); PostViewerHost()
-                if (!imeShown()) NavBar(tab, { tab = it; PeopleUi.closeAll() }, Modifier.align(Alignment.BottomCenter))
+                AnimatedVisibility(
+                    visible = !imeShown() && !MusicState.nowPlayingOpen,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    enter = slideInVertically { it } + fadeIn(),
+                    exit = slideOutVertically { it } + fadeOut(),
+                ) {
+                    NavBar(tab, { tab = it; PeopleUi.closeAll() })
+                }
 CommentSheetHost(); ShareHost(); ChatHost(); UpdateHost()
             }
         }
