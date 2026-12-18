@@ -1,5 +1,6 @@
 package id.kilau.app
 
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -81,7 +82,7 @@ fun AuthScreen() {
             val soft = MaterialTheme.colorScheme.onBackground.copy(alpha = .6f)
 
             Column(
-                Modifier.fillMaxSize().systemBarsPadding().padding(28.dp),
+                MModifier.fillMaxSize().systemBarsPadding().imePadding().padding(28.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
