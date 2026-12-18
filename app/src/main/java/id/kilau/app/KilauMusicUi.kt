@@ -1,7 +1,5 @@
 package id.kilau.app
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -91,62 +89,16 @@ private fun Credit() {
 @Composable
 private fun NowPlayingTab(modifier: Modifier) {
     val cur = MusicState.current
-    val upNext = MusicState.queue.drop(MusicState.qIndex + 1)
-    val coverBmp = rememberThumb(cur?.thumb ?: "")
-    Column(modifier) {
+    Box(modifier) {
         if (cur != null) {
-            Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.Center) {
-                Box(
-                    Modifier
-                        .size(220.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Gabsy.Panel)
-                        .clickable { MusicState.nowPlayingOpen = true },
-                ) {
-                    if (coverBmp != null) {
-                        Image(
-                            bitmap = coverBmp,
-                            contentDescription = cur.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-            }
-            TextButton(
-                onClick = { MusicState.nowPlayingOpen = true },
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            ) { Text("Buka pemutar") }
-        }
-        Text(
-            cur?.title ?: "Belum ada lagu. Buka tab Cari lalu pilih lagu.",
-            fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp),
-        )
-        if (cur != null) {
+            NowPlayingScreen(embedded = true)
+        } else {
             Text(
-                cur.channel, color = Gabsy.Mute, fontSize = 14.sp, maxLines = 1,
-                modifier = Modifier.padding(start = 20.dp, top = 2.dp),
+                "Belum ada lagu. Buka tab Cari lalu pilih lagu.",
+                color = Gabsy.Mute,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center).padding(32.dp),
             )
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-            TextButton(onClick = { MusicState.prev() }, enabled = MusicState.qIndex > 0) { Text("\u2039 Sebelumnya") }
-            Spacer(Modifier.weight(1f))
-            TextButton(
-                onClick = { MusicState.next() },
-                enabled = MusicState.qIndex in 0 until MusicState.queue.size - 1,
-            ) { Text("Berikutnya \u203A") }
-        }
-        HorizontalDivider(color = Gabsy.Line)
-        Text(
-            "Berikutnya", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Gabsy.Mute,
-            modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 2.dp),
-        )
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 140.dp)) {
-            itemsIndexed(upNext, key = { _, t -> t.id }) { i, t ->
-                TrackRow(t, false) { MusicState.play(MusicState.queue, MusicState.qIndex + 1 + i) }
-            }
-            item { Credit() }
         }
     }
 }
@@ -284,9 +236,6 @@ fun MusicScreen() {
         scope.launch { if (id != null) MusicState.playLink(id) else MusicState.search(t) }
     }
 
-    BackHandler(enabled = MusicState.nowPlayingOpen) { MusicState.nowPlayingOpen = false }
-
-    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().then(if (tab == 1) Modifier.background(lyricsBrush()) else Modifier).statusBarsPadding()) {
         Text(
             "Musik", fontWeight = FontWeight.ExtraBold, fontSize = 26.sp,
@@ -306,10 +255,5 @@ fun MusicScreen() {
             1 -> LyricsTab(Modifier.weight(1f).fillMaxWidth())
             else -> SearchTab(q, { q = it }, { submit() }, Modifier.weight(1f).fillMaxWidth())
         }
-    }
-
-    AnimatedVisibility(visible = MusicState.nowPlayingOpen) {
-        NowPlayingScreen()
-    }
     }
 }
