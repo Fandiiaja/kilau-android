@@ -29,10 +29,22 @@ import org.json.JSONObject
 
 object UpdateState {
     var tick by mutableIntStateOf(0)
-    var latest by mutableIntStateOf(0)
+    var latest by mutableStateOf("")
     var notes by mutableStateOf("")
     var url by mutableStateOf("")
-    var dismissed by mutableIntStateOf(0)
+    var dismissed by mutableStateOf("")
+}
+
+// Membandingkan versi seperti 5.0.1 dan 5.0.10 per bagian angka.
+fun compareVersions(a: String, b: String): Int {
+    val pa = a.split('.').map { it.toIntOrNull() ?: 0 }
+    val pb = b.split('.').map { it.toIntOrNull() ?: 0 }
+    for (i in 0 until maxOf(pa.size, pb.size)) {
+        val x = pa.getOrElse(i) { 0 }
+        val y = pb.getOrElse(i) { 0 }
+        if (x != y) return x.compareTo(y)
+    }
+    return 0
 }
 
 private const val RELEASE_API =
@@ -49,14 +61,16 @@ private suspend fun fetchLatest() {
             if (c.responseCode == 200) {
                 val j = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
                 val body = j.optString("body")
-                val no = Regex("build=(\\d+)").find(body)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val ver = Regex("version=([0-9]+(?:\\.[0-9]+)*)").find(body)?.groupValues?.get(1) ?: ""
                 val assets = j.optJSONArray("assets")
                 val apk = if (assets != null && assets.length() > 0) {
                     assets.getJSONObject(0).optString("browser_download_url")
                 } else ""
-                UpdateState.notes = body.lines().filterNot { it.startsWith("build=") }.joinToString("\n").trim()
+                UpdateState.notes = body.lines()
+                    .filterNot { it.startsWith("version=") || it.startsWith("build=") }
+                    .joinToString("\n").trim()
                 UpdateState.url = apk
-                UpdateState.latest = no
+                UpdateState.latest = ver
             }
         } finally {
             c.disconnect()
@@ -68,7 +82,10 @@ private suspend fun fetchLatest() {
 fun UpdateHost() {
     LaunchedEffect(UpdateState.tick) { runCatching { fetchLatest() } }
     val ctx = LocalContext.current
-    val show = UpdateState.latest > BuildConfig.BUILD_NUMBER && UpdateState.latest != UpdateState.dismissed
+    val current = BuildConfig.VERSION_NAME
+    val show = UpdateState.latest.isNotEmpty() &&
+        compareVersions(UpdateState.latest, current) > 0 &&
+        UpdateState.latest != UpdateState.dismissed
     val shape = RoundedCornerShape(18.dp)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         AnimatedVisibility(
@@ -87,7 +104,7 @@ fun UpdateHost() {
             ) {
                 Text("Pembaruan tersedia", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 Text(
-                    "Versi baru (Gabsy ${UpdateState.latest}) siap diunduh. Kamu memakai Gabsy ${BuildConfig.BUILD_NUMBER}.",
+                    "Versi baru Gabsy ${UpdateState.latest} siap diunduh. Kamu memakai Gabsy $current.",
                     fontSize = 13.sp, color = Gabsy.Mute, modifier = Modifier.padding(top = 4.dp),
                 )
                 if (UpdateState.notes.isNotBlank()) {
