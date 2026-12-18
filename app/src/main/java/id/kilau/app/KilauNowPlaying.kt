@@ -4,8 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,7 +13,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -83,7 +81,7 @@ private fun dominantColor(bmp: ImageBitmap): Color {
 }
 
 @Composable
-fun NowPlayingScreen(embedded: Boolean = false) {
+fun NowPlayingScreen() {
     val track = MusicState.current ?: return
     val thumb = rememberThumb(track.thumb)
     val nowMs by produceState(System.currentTimeMillis()) {
@@ -121,12 +119,12 @@ fun NowPlayingScreen(embedded: Boolean = false) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
                 .padding(
                     start = 20.dp,
                     end = 20.dp,
                     top = 12.dp,
-                    bottom = if (embedded) 120.dp else 16.dp,
+                    bottom = 16.dp,
                 ),
         ) {
             // Bar atas
@@ -134,12 +132,8 @@ fun NowPlayingScreen(embedded: Boolean = false) {
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (embedded) {
-                    Spacer(Modifier.size(48.dp))
-                } else {
-                    IconButton(onClick = { MusicState.nowPlayingOpen = false }) {
-                        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Tutup", tint = Color.White)
-                    }
+                IconButton(onClick = { MusicState.nowPlayingOpen = false }) {
+                    Icon(Icons.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White)
                 }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Sedang diputar", color = Color.White.copy(alpha = .7f), fontSize = 12.sp)
@@ -152,9 +146,10 @@ fun NowPlayingScreen(embedded: Boolean = false) {
             Spacer(Modifier.height(10.dp))
 
             // Kartu utama: cover atau lirik
+            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxHeight()
                     .aspectRatio(1f)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { showLyrics = !showLyrics },
@@ -192,6 +187,7 @@ fun NowPlayingScreen(embedded: Boolean = false) {
                         )
                     }
                 }
+            }
             }
 
             Spacer(Modifier.height(18.dp))
