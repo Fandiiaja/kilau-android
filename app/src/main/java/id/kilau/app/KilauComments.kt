@@ -166,6 +166,7 @@ fun CommentSheetHost() {
 private fun CommentSheet(post: FeedPost) {
     val scope = rememberCoroutineScope()
     val prog = remember(post.id) { Animatable(0f) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val comments by rememberComments(post.id)
     val listState = rememberLazyListState()
     var field by remember(post.id) {
@@ -218,6 +219,7 @@ private fun CommentSheet(post: FeedPost) {
         busy = true
         err = null
         sentAt = list?.size ?: 0
+        focus.clearFocus()
         jump = replyParent
         scope.launch {
             try {
@@ -308,7 +310,7 @@ private fun CommentSheet(post: FeedPost) {
                 Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
             Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().navUnlessIme().padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedTextField(
