@@ -56,7 +56,7 @@ private fun TrackRow(t: Track, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun MusicTabs(sel: Int, onSel: (Int) -> Unit) {
-    val names = listOf("Putar", "Lirik", "Cari")
+    val names = listOf("Putar", "Cari")
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -98,74 +98,6 @@ private fun NowPlayingTab(modifier: Modifier) {
                 color = Gabsy.Mute,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.align(Alignment.Center).padding(32.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun LyricsTab(modifier: Modifier) {
-    val cur = MusicState.current
-    val lines = LyricsState.synced
-    val pos = MusicState.posMs
-    val idx = lines.indexOfLast { it.timeMs <= pos + 250 }
-    val listState = rememberLazyListState()
-    LaunchedEffect(idx, lines.size) {
-        if (idx >= 0) listState.animateScrollToItem(maxOf(0, idx - 1))
-    }
-    Column(modifier) {
-        if (cur != null) {
-            Text(
-                cur.title, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp),
-            )
-            Text(
-                cur.channel, color = Gabsy.Mute, fontSize = 13.sp, maxLines = 1,
-                modifier = Modifier.padding(start = 20.dp),
-            )
-        }
-        when {
-            cur == null -> Text(
-                "Pilih lagu dulu di tab Cari.", color = Gabsy.Mute, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(40.dp),
-            )
-            LyricsState.loading -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            lines.isNotEmpty() -> LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 160.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                itemsIndexed(lines) { i, l ->
-                    Text(
-                        l.text.ifBlank { "\u266A" },
-                        fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                        color = if (i == idx) Gabsy.Ink else Gabsy.Mute.copy(alpha = .55f),
-                        modifier = Modifier.clickable { MusicState.seekTo(l.timeMs / 1000.0) },
-                    )
-                }
-                item { Credit() }
-            }
-            LyricsState.plain.isNotBlank() -> Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 160.dp),
-            ) {
-                if (LyricsState.note.isNotBlank()) {
-                    Text(LyricsState.note, fontSize = 12.sp, color = Gabsy.Mute, modifier = Modifier.padding(bottom = 10.dp))
-                }
-                Text(LyricsState.plain, fontSize = 18.sp, lineHeight = 28.sp)
-                Credit()
-            }
-            else -> Text(
-                LyricsState.note.ifBlank { "Lirik tidak tersedia." },
-                color = Gabsy.Mute, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(40.dp),
             )
         }
     }
@@ -236,7 +168,7 @@ fun MusicScreen() {
         scope.launch { if (id != null) MusicState.playLink(id) else MusicState.search(t) }
     }
 
-    Column(Modifier.fillMaxSize().then(if (tab == 1) Modifier.background(lyricsBrush()) else Modifier).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Text(
             "Musik", fontWeight = FontWeight.ExtraBold, fontSize = 26.sp,
             modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp),
@@ -252,7 +184,6 @@ fun MusicScreen() {
         }
         when (tab) {
             0 -> NowPlayingTab(Modifier.weight(1f).fillMaxWidth())
-            1 -> LyricsTab(Modifier.weight(1f).fillMaxWidth())
             else -> SearchTab(q, { q = it }, { submit() }, Modifier.weight(1f).fillMaxWidth())
         }
     }
