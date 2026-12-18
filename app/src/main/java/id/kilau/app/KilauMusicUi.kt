@@ -257,7 +257,7 @@ fun MusicScreen() {
         scope.launch { if (id != null) MusicState.playLink(id) else MusicState.search(t) }
     }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().then(if (tab == 1) Modifier.background(lyricsBrush()) else Modifier).statusBarsPadding()) {
         Text(
             "Musik", fontWeight = FontWeight.ExtraBold, fontSize = 26.sp,
             modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp),
@@ -282,7 +282,7 @@ fun MusicScreen() {
         }
         when (tab) {
             0 -> NowPlayingTab(Modifier.weight(1f).fillMaxWidth())
-            1 -> LyricsTab(Modifier.weight(1f).fillMaxWidth())
+            1 -> LyricsTab2(Modifier.weight(1f).fillMaxWidth())
             else -> SearchTab(q, { q = it }, { submit() }, Modifier.weight(1f).fillMaxWidth())
         }
     }
