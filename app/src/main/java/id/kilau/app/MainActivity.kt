@@ -1,6 +1,8 @@
 package id.kilau.app
 
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,6 +14,11 @@ class MainActivity : ComponentActivity() {
         ThemeSettings.load(this)
         enableEdgeToEdge()
         handleLink(intent)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
+        }
         setContent { AuthGate() }
     }
 
@@ -23,7 +30,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        MusicState.appPaused()
+        // Tidak lagi menjeda musik saat keluar aplikasi: kalau sedang
+        // memutar, nyalakan foreground service agar lagu lanjut di
+        // background dengan notifikasi + kontrol media.
+        if (MusicState.pState == 1) KilauMusicService.start(this)
     }
 
     override fun onNewIntent(intent: Intent) {
