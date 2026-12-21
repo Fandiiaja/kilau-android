@@ -3,6 +3,7 @@ package id.kilau.app
 import androidx.compose.foundation.Image
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.lazy.items
 import androidx.compose.animation.slideOutVertically
@@ -16,6 +17,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -64,9 +66,59 @@ private fun TrackRow(t: Track, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+// Kartu lagu untuk rak horizontal beranda (gaya Spotify/Apple Music).
+@Composable
+private fun TrackCard(t: Track, onClick: () -> Unit) {
+    val bmp = rememberThumb(t.thumb)
+    Column(
+        Modifier
+            .width(148.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(6.dp),
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Gabsy.Panel),
+        ) {
+            if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        Text(
+            t.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Text(
+            t.channel, fontSize = 12.sp, color = Gabsy.Mute,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ShelfSection(s: Shelf) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            s.title, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 10.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(s.tracks, key = { it.id }) { t ->
+                TrackCard(t) { MusicState.playTrack(t) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun MusicTabs(sel: Int, onSel: (Int) -> Unit) {
-    val names = listOf("Putar", "Cari")
+    val names = listOf("Beranda", "Cari")
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -96,81 +148,23 @@ private fun Credit() {
     )
 }
 
+// Beranda: rak-rak lagu horizontal ala Spotify.
 @Composable
-private fun NowPlayingTab(modifier: Modifier) {
-    val cur = MusicState.current
-    val upNext = MusicState.queue.drop(MusicState.qIndex + 1)
-    val coverBmp = rememberThumb(cur?.thumb ?: "")
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 120.dp),
-    ) {
-        item {
-            if (cur == null) {
-                Text(
-                    "Belum ada lagu. Buka tab Cari lalu pilih lagu.",
-                    color = Gabsy.Mute,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
-                )
-            } else {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Gabsy.Panel)
-                        .clickable { MusicState.nowPlayingOpen = true }
-                        .padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (coverBmp != null) {
-                        Image(
-                            bitmap = coverBmp,
-                            contentDescription = cur.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)),
-                        )
-                    } else {
-                        Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF333333)))
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(cur.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(cur.channel, color = Gabsy.Mute, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    IconButton(onClick = { MusicState.togglePlay() }) {
-                        Icon(
-                            if (MusicState.pState == 1) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = "Putar atau jeda",
-                        )
-                    }
-                }
-                if (upNext.isNotEmpty()) {
-                    Text(
-                        "Berikutnya",
-                        color = Gabsy.Mute,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 22.dp, bottom = 8.dp),
-                    )
-                }
-            }
+private fun HomeTab(modifier: Modifier) {
+    if (MusicState.loading && MusicState.shelves.isEmpty()) {
+        Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
         }
-        items(upNext) { t ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { MusicState.play(MusicState.queue, MusicState.queue.indexOf(t)) }
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    t.title,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+    } else if (MusicState.shelves.isEmpty()) {
+        Text(
+            "Rak lagu belum termuat. Buka tab Cari untuk mencari lagu.",
+            color = Gabsy.Mute, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
+        )
+    } else {
+        LazyColumn(modifier, contentPadding = PaddingValues(bottom = 120.dp)) {
+            items(MusicState.shelves, key = { it.title }) { s -> ShelfSection(s) }
+            item { Credit() }
         }
     }
 }
@@ -202,11 +196,56 @@ private fun SearchTab(q: String, onQ: (String) -> Unit, onSubmit: () -> Unit, mo
             }
         } else {
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 140.dp)) {
-                itemsIndexed(MusicState.results, key = { _, t -> t.id }) { i, t ->
-                    TrackRow(t, cur?.id == t.id) { MusicState.play(MusicState.results, i) }
+                itemsIndexed(MusicState.results, key = { _, t -> t.id }) { _, t ->
+                    TrackRow(t, cur?.id == t.id) { MusicState.playTrack(t) }
                 }
                 item { Credit() }
             }
+        }
+    }
+}
+
+// Mini player menempel di bawah layar: judul, jeda/putar, shuffle.
+@Composable
+private fun MiniPlayer() {
+    val cur = MusicState.current ?: return
+    val bmp = rememberThumb(cur.thumb)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Gabsy.Panel)
+            .clickable { MusicState.nowPlayingOpen = true }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (bmp != null) {
+            Image(
+                bitmap = bmp, contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)),
+            )
+        } else {
+            Box(Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF333333)))
+        }
+        Column(
+            Modifier
+                .weight(1f)
+                .padding(horizontal = 10.dp),
+        ) {
+            Text(cur.title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(cur.channel, color = Gabsy.Mute, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onClick = { MusicState.toggleShuffle() }) {
+            Icon(
+                Icons.Filled.Shuffle, contentDescription = "Acak",
+                tint = if (MusicState.shuffle) MaterialTheme.colorScheme.primary else Gabsy.Mute,
+            )
+        }
+        IconButton(onClick = { MusicState.togglePlay() }) {
+            Icon(
+                if (MusicState.pState == 1) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = "Putar atau jeda",
+            )
         }
     }
 }
@@ -219,7 +258,7 @@ fun MusicScreen() {
     val tab = MusicState.tab
 
     LaunchedEffect(Unit) {
-        if (MusicState.results.isEmpty()) MusicState.popular()
+        if (MusicState.shelves.isEmpty()) MusicState.popular()
     }
     LaunchedEffect(cur?.id) {
         val t = cur ?: return@LaunchedEffect
@@ -258,9 +297,19 @@ fun MusicScreen() {
             )
         }
         when (tab) {
-            0 -> NowPlayingTab(Modifier.weight(1f).fillMaxWidth())
+            0 -> HomeTab(Modifier.weight(1f).fillMaxWidth())
             else -> SearchTab(q, { q = it }, { submit() }, Modifier.weight(1f).fillMaxWidth())
         }
+    }
+
+    // Mini player menempel di bawah, di atas konten (gaya Spotify).
+    Column(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        MiniPlayer()
     }
 
     AnimatedVisibility(
