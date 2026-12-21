@@ -17,12 +17,17 @@ import androidx.compose.ui.viewinterop.AndroidView
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
 data class Track(val id: String, val title: String, val channel: String, val thumb: String)
+
+data class Shelf(val title: String, val tracks: List<Track>)
 
 class LyricLine(val timeMs: Long, val text: String)
 
@@ -79,7 +84,7 @@ private fun httpPost(endpoint: String, body: JSONObject): String {
     }
 }
 
-private fun itBody(query: String? = null, browseId: String? = null): JSONObject {
+private fun itBody(query: String? = null, browseId: String? = null, videoId: String? = null): JSONObject {
     val client = JSONObject()
         .put("clientName", IT_CLIENT)
         .put("clientVersion", IT_VERSION)
@@ -88,21 +93,44 @@ private fun itBody(query: String? = null, browseId: String? = null): JSONObject 
     val b = JSONObject().put("context", JSONObject().put("client", client))
     query?.let { b.put("query", it) }
     browseId?.let { b.put("browseId", it) }
+    videoId?.let {
+        b.put("videoId", it)
+        b.put("playlistId", "RDAMVM$it")
+        b.put("params", "wAEB")
+    }
     return b
 }
 
-private fun collectItems(o: Any?, out: ArrayList<JSONObject>) {
+private fun collectKey(o: Any?, key: String, out: ArrayList<JSONObject>) {
     when (o) {
         is JSONObject -> {
-            val item = o.optJSONObject("musicResponsiveListItemRenderer")
+            val item = o.optJSONObject(key)
             if (item != null) {
                 out.add(item)
             } else {
-                for (k in o.keys()) collectItems(o.opt(k), out)
+                for (k in o.keys()) collectKey(o.opt(k), key, out)
             }
         }
-        is JSONArray -> for (i in 0 until o.length()) collectItems(o.opt(i), out)
+        is JSONArray -> for (i in 0 until o.length()) collectKey(o.opt(i), key, out)
     }
+}
+
+private fun runsText(j: JSONObject?): String {
+    val runs = j?.optJSONArray("runs") ?: return j?.optString("simpleText", "") ?: ""
+    val sb = StringBuilder()
+    for (i in 0 until runs.length()) sb.append(runs.optJSONObject(i)?.optString("text", "") ?: "")
+    return sb.toString()
+}
+
+private fun twoRowTrack(o: JSONObject): Track? {
+    val id = o.optJSONObject("navigationEndpoint")
+        ?.optJSONObject("watchEndpoint")?.optString("videoId", "") ?: ""
+    if (id.isBlank()) return null
+    return Track(
+        id, clean(runsText(o.optJSONObject("title"))),
+        channelOf(runsText(o.optJSONObject("subtitle"))),
+        "https://i.ytimg.com/vi/$id/mqdefault.jpg",
+    )
 }
 
 private fun colText(fc: JSONArray, i: Int): String {
@@ -147,13 +175,60 @@ private fun parseTracks(json: String): List<Track> {
     val j = JSONObject(json)
     if (j.has("error")) error(j.getJSONObject("error").optString("message", "Gagal"))
     val items = ArrayList<JSONObject>()
-    collectItems(j, items)
+    collectKey(j, "musicResponsiveListItemRenderer", items)
     val seen = LinkedHashMap<String, Track>()
     for (item in items) {
         val t = itemTrack(item) ?: continue
         seen.putIfAbsent(t.id, t)
     }
     return ArrayList(seen.values)
+}
+
+// Rak-rak beranda ("Mix lagu" dll) dari FEmusic_home.
+private fun parseShelves(json: String): List<Shelf> {
+    val j = JSONObject(json)
+    val shelfObjs = ArrayList<JSONObject>()
+    collectKey(j, "musicCarouselShelfRenderer", shelfObjs)
+    val out = ArrayList<Shelf>()
+    for (s in shelfObjs) {
+        val title = runsText(
+            s.optJSONObject("header")
+                ?.optJSONObject("musicCarouselShelfBasicHeaderRenderer")
+                ?.optJSONObject("title")
+        )
+        val rawItems = ArrayList<JSONObject>()
+        collectKey(s.opt("contents"), "musicResponsiveListItemRenderer", rawItems)
+        collectKey(s.opt("contents"), "musicTwoRowItemRenderer", rawItems)
+        val seen = HashSet<String>()
+        val tracks = ArrayList<Track>()
+        for (item in rawItems) {
+            val t = itemTrack(item) ?: twoRowTrack(item) ?: continue
+            if (seen.add(t.id)) tracks.add(t)
+        }
+        if (title.isNotBlank() && tracks.isNotEmpty()) out.add(Shelf(title, tracks.take(20)))
+    }
+    return out
+}
+
+// Radio otomatis ("My Mix"): lagu-lagu bervibe sama dari satu lagu benih.
+private fun parseRadio(json: String, exclude: String): List<Track> {
+    val j = JSONObject(json)
+    val panels = ArrayList<JSONObject>()
+    collectKey(j, "playlistPanelVideoRenderer", panels)
+    val out = ArrayList<Track>()
+    val seen = HashSet<String>()
+    for (p in panels) {
+        val id = p.optString("videoId", "")
+        if (id.isBlank() || id == exclude || !seen.add(id)) continue
+        out.add(
+            Track(
+                id, clean(runsText(p.optJSONObject("title"))),
+                channelOf(runsText(p.optJSONObject("shortBylineText"))),
+                "https://i.ytimg.com/vi/$id/mqdefault.jpg",
+            )
+        )
+    }
+    return out
 }
 
 // ---------- Lirik (LRCLIB) ----------
@@ -302,6 +377,11 @@ object MusicState {
     @Volatile var ready = false
     @Volatile var pending: String? = null
     var nowPlayingOpen by mutableStateOf(false)
+    var shelves by mutableStateOf<List<Shelf>>(emptyList())
+    var shuffle by mutableStateOf(false)
+    private var radioOrder: List<Track> = emptyList()
+    private val radioSeeds = HashSet<String>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val cache = HashMap<String, List<Track>>()
 
     private fun js(code: String) {
@@ -325,9 +405,70 @@ object MusicState {
         load(list[i].id)
     }
 
+    // Putar satu lagu lalu otomatis lanjut ke lagu bervibe sama (radio).
+    fun playTrack(t: Track) {
+        queue = listOf(t)
+        qIndex = 0
+        current = t
+        posMs = 0L
+        durS = 0.0
+        radioOrder = emptyList()
+        radioSeeds.clear()
+        LyricsState.reset()
+        load(t.id)
+        scope.launch { extendRadio(t) }
+    }
+
+    // Ambil "My Mix" dari YouTube untuk lagu benih, tambahkan ke antrian.
+    private suspend fun extendRadio(seed: Track) {
+        if (!radioSeeds.add(seed.id)) return
+        try {
+            val radio = withContext(Dispatchers.IO) {
+                parseRadio(httpPost("next", itBody(videoId = seed.id)), seed.id)
+            }
+            if (radio.isEmpty()) return
+            radioOrder = radioOrder + radio
+            val played = queue.take(qIndex + 1)
+            val playedIds = played.map { it.id }.toSet()
+            val rest = ArrayList(queue.drop(qIndex + 1))
+            val restIds = rest.map { it.id }.toHashSet()
+            for (t in radio) {
+                if (t.id !in playedIds && restIds.add(t.id)) rest.add(t)
+            }
+            queue = played + (if (shuffle) rest.shuffled() else rest.toList())
+        } catch (_: Exception) {
+        }
+    }
+
+    fun toggleShuffle() {
+        shuffle = !shuffle
+        val played = queue.take(qIndex + 1)
+        val playedIds = played.map { it.id }.toSet()
+        val rest = queue.drop(qIndex + 1)
+        queue = played + (
+            if (shuffle) {
+                rest.shuffled()
+            } else {
+                radioOrder.filter { it.id !in playedIds }.ifEmpty { rest }
+            }
+        )
+    }
+
     fun next() {
         val n = qIndex + 1
-        if (n < queue.size) play(queue, n)
+        if (n < queue.size) {
+            play(queue, n)
+        } else {
+            // Antrian radio habis: ambil gelombang baru dari lagu terakhir,
+            // lalu lanjut otomatis.
+            current?.let { c ->
+                scope.launch {
+                    extendRadio(c)
+                    val n2 = qIndex + 1
+                    if (n2 in queue.indices && current?.id == c.id) play(queue, n2)
+                }
+            }
+        }
     }
 
     fun prev() {
@@ -385,145 +526,27 @@ object MusicState {
         }
     }
 
+    // Beranda ala Spotify: rak "Mix lagu" resmi YT Music dulu (cepat tampil),
+    // lalu rak-rak genre dimuat satu per satu menyusul.
     suspend fun popular() {
-        heading = "Populer sekarang"
-        fetch {
-            parseTracks(httpPost("browse", itBody(browseId = "FEmusic_home"))).take(25)
-        }
-    }
-
-    suspend fun search(q: String) {
-        heading = "Hasil untuk: $q"
-        val key = q.lowercase()
-        cache[key]?.let {
-            results = it
-            msg = null
-            return
-        }
-        fetch {
-            parseTracks(httpPost("search", itBody(query = q))).also { cache[key] = it }
-        }
-    }
-
-    suspend fun playLink(id: String) {
+        heading = "Beranda"
         loading = true
         msg = null
         try {
-            val t = withContext(Dispatchers.IO) {
-                val url = URLEncoder.encode("https://www.youtube.com/watch?v=$id", "UTF-8")
-                val j = JSONObject(httpGet("https://www.youtube.com/oembed?format=json&url=$url"))
-                Track(
-                    id, clean(j.optString("title", "Video")), clean(j.optString("author_name", "")),
-                    "https://i.ytimg.com/vi/$id/mqdefault.jpg",
-                )
+            val home = withContext(Dispatchers.IO) {
+                parseShelves(httpPost("browse", itBody(browseId = "FEmusic_home")))
             }
-            heading = "Dari tautan"
-            results = listOf(t)
-            play(results, 0)
+            shelves = home
         } catch (e: Exception) {
-            msg = "Video tidak ditemukan atau tidak bisa disematkan."
+            msg = "Gagal memuat: ${e.message ?: ""}"
         } finally {
             loading = false
         }
-    }
-}
-
-class PlayerBridge {
-    @JavascriptInterface
-    fun onReady() {
-        MusicState.onReady()
-    }
-
-    @JavascriptInterface
-    fun onState(s: Double) {
-        MusicState.pState = s.toInt()
-        if (s.toInt() == 0) MusicState.next()
-    }
-
-    @JavascriptInterface
-    fun onTime(t: Double, d: Double, s: Double) {
-        MusicState.posMs = (t * 1000).toLong()
-        MusicState.posAt = System.currentTimeMillis()
-        MusicState.durS = d
-        MusicState.pState = s.toInt()
-    }
-
-    @JavascriptInterface
-    fun onError(c: Double) {
-        MusicState.onError()
-    }
-}
-
-private val PLAYER_HTML = """
-<!DOCTYPE html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p{position:absolute;top:0;left:0;width:100%;height:100%}</style>
-</head><body><div id="p"></div>
-<script>
-var pl=null,ready=false,pendId=null;
-function cb(n,a){try{if(window.Android&&Android[n]){Android[n].apply(Android,a||[]);}}catch(e){}}
-function onYouTubeIframeAPIReady(){
- pl=new YT.Player('p',{width:'100%',height:'100%',
-  playerVars:{playsinline:1,rel:0,fs:0,iv_load_policy:3,origin:location.origin},
-  events:{
-   onReady:function(){ready=true;cb('onReady');if(pendId){gpLoad(pendId);pendId=null;}},
-   onStateChange:function(e){cb('onState',[e.data]);},
-   onError:function(e){cb('onError',[e.data]);}
-  }});
-}
-function gpLoad(id){if(!ready){pendId=id;return;}pl.loadVideoById(id);}
-function gpCue(id){if(ready){pl.cueVideoById(id);}}
-function gpPlay(){if(ready){pl.playVideo();}}
-function gpPause(){if(ready){pl.pauseVideo();}}
-function gpSeek(s){if(ready){pl.seekTo(s,true);}}
-setInterval(function(){if(ready&&pl&&pl.getCurrentTime){cb('onTime',[pl.getCurrentTime()||0,pl.getDuration()||0,pl.getPlayerState()]);}},500);
-</script>
-<script src="https://www.youtube.com/iframe_api"></script>
-</body></html>
-""".trimIndent()
-
-private val thumbCache = HashMap<String, ImageBitmap>()
-
-@Composable
-fun rememberThumb(url: String): ImageBitmap? {
-    val bmp by produceState<ImageBitmap?>(thumbCache[url], url) {
-        if (value == null) {
-            value = withContext(Dispatchers.IO) {
-                runCatching {
-                    URL(url).openStream().use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
-                }.getOrNull()
-            }?.also { thumbCache[url] = it }
-        }
-    }
-    return bmp
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-fun PlayerBox(modifier: Modifier) {
-    val ctx = LocalContext.current
-    val web = remember {
-        WebView(ctx).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            setBackgroundColor(android.graphics.Color.BLACK)
-            webChromeClient = WebChromeClient()
-            webViewClient = WebViewClient()
-            addJavascriptInterface(PlayerBridge(), "Android")
-            loadDataWithBaseURL("https://id.kilau.app", PLAYER_HTML, "text/html", "UTF-8", null)
-        }
-    }
-    DisposableEffect(web) {
-        MusicState.ready = false
-        MusicState.web = web
-        onDispose {
-            MusicState.web = null
-            MusicState.ready = false
-            runCatching { web.evaluateJavascript("gpPause()", null) }
-            (web.parent as? ViewGroup)?.removeView(web)
-            web.destroy()
-        }
-    }
-    AndroidView(factory = { web }, modifier = modifier)
-}
+        val genres = listOf(
+            "Pop Indonesia" to "lagu pop indonesia terpopuler",
+            "Dangdut & Koplo" to "dangdut koplo terbaru",
+            "Indie Indonesia" to "lagu indie indonesia terbaik",
+            "Rock Indonesia" to "lagu rock indonesia",
+            "Santai & Akustik" to "lagu santai akustik",
+        )
+        for ((n
