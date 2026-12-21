@@ -174,6 +174,9 @@ fun KilauApp() {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             var tab by remember { mutableIntStateOf(0) }
              Box(Modifier.fillMaxSize().imePadding()) {
+                // Pemutar WebView hidup di luar tab supaya lagu tetap muter
+                // saat pindah tab maupun saat aplikasi berjalan di background.
+                PlayerBox(Modifier.size(1.dp))
                 when (tab) {
                     0 -> HomeScreen()
                     1 -> MusicScreen()

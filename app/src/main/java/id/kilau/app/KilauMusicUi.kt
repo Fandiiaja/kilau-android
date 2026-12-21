@@ -423,8 +423,6 @@ fun MusicScreen() {
             }
         }
         MusicTabs(tab) { MusicState.tab = it }
-        // Pemutar YouTube tetap aktif di sini, tampilannya memakai cover.
-        PlayerBox(Modifier.size(1.dp))
         MusicState.msg?.let {
             Text(
                 it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
@@ -437,12 +435,19 @@ fun MusicScreen() {
         }
     }
 
-    // Mini player menempel di bawah, di atas konten.
+    // Mini player menempel di bawah. Kalau navbar bawah sedang tampil,
+    // angkat 92.dp supaya tidak tertutup navbar (pola yang sama dengan
+    // StoriesStrip di beranda).
     Column(
         Modifier
             .align(Alignment.BottomCenter)
             .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(
+                start = 12.dp,
+                end = 12.dp,
+                top = 8.dp,
+                bottom = if (!imeShown() && !MusicState.nowPlayingOpen) 92.dp else 8.dp,
+            ),
     ) {
         MiniPlayer()
     }
