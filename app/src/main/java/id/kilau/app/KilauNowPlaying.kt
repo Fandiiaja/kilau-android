@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.*
@@ -259,6 +260,13 @@ fun NowPlayingScreen() {
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                IconButton(onClick = { MusicState.toggleShuffle() }) {
+                    Icon(
+                        Icons.Filled.Shuffle, contentDescription = "Acak",
+                        tint = if (MusicState.shuffle) Color.White else Color.White.copy(alpha = .4f),
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
                 IconButton(onClick = { MusicState.prev() }) {
                     Icon(Icons.Filled.SkipPrevious, contentDescription = "Sebelumnya", tint = Color.White, modifier = Modifier.size(36.dp))
                 }
