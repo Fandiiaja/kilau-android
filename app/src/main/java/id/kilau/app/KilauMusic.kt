@@ -26,7 +26,11 @@ data class Track(val id: String, val title: String, val channel: String, val thu
 
 class LyricLine(val timeMs: Long, val text: String)
 
-private const val API = "https://www.googleapis.com/youtube/v3/"
+private const val API = "https://music.youtube.com/youtubei/v1/"
+private const val IT_CLIENT = "WEB_REMIX"
+private const val IT_VERSION = "1.20220606.03.00"
+private const val IT_UA =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/74.0.3729.157 Safari/537.36"
 
 private fun httpGet(u: String, ua: String = "gabsy-app"): String {
     val c = URL(u).openConnection() as HttpURLConnection
@@ -50,27 +54,106 @@ private fun safeId(id: String): String = id.filter { it.isLetterOrDigit() || it 
 fun videoIdOf(s: String): String? =
     Regex("(?:youtu\\.be/|[?&]v=|/embed/|/shorts/)([A-Za-z0-9_-]{11})").find(s)?.groupValues?.get(1)
 
-private fun parseVideos(json: String): List<Track> {
+// ---------- Innertube (YouTube Music internal API, tanpa kuota) ----------
+
+private fun httpPost(endpoint: String, body: JSONObject): String {
+    val c = URL("$API$endpoint?key=${BuildConfig.YT_KEY}&prettyPrint=false")
+        .openConnection() as HttpURLConnection
+    try {
+        c.requestMethod = "POST"
+        c.connectTimeout = 10000
+        c.readTimeout = 10000
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/json")
+        c.setRequestProperty("User-Agent", IT_UA)
+        c.setRequestProperty("X-Goog-Api-Format-Version", "1")
+        c.setRequestProperty("X-YouTube-Client-Name", IT_CLIENT)
+        c.setRequestProperty("X-YouTube-Client-Version", IT_VERSION)
+        c.setRequestProperty("x-origin", "https://music.youtube.com")
+        c.setRequestProperty("Referer", "https://music.youtube.com/")
+        c.outputStream.use { it.write(body.toString().toByteArray()) }
+        val stream = if (c.responseCode in 200..299) c.inputStream else c.errorStream
+        return stream?.bufferedReader()?.use { it.readText() } ?: ""
+    } finally {
+        c.disconnect()
+    }
+}
+
+private fun itBody(query: String? = null, browseId: String? = null): JSONObject {
+    val client = JSONObject()
+        .put("clientName", IT_CLIENT)
+        .put("clientVersion", IT_VERSION)
+        .put("hl", "id")
+        .put("gl", "ID")
+    val b = JSONObject().put("context", JSONObject().put("client", client))
+    query?.let { b.put("query", it) }
+    browseId?.let { b.put("browseId", it) }
+    return b
+}
+
+private fun collectItems(o: Any?, out: ArrayList<JSONObject>) {
+    when (o) {
+        is JSONObject -> {
+            val item = o.optJSONObject("musicResponsiveListItemRenderer")
+            if (item != null) {
+                out.add(item)
+            } else {
+                for (k in o.keys()) collectItems(o.opt(k), out)
+            }
+        }
+        is JSONArray -> for (i in 0 until o.length()) collectItems(o.opt(i), out)
+    }
+}
+
+private fun colText(fc: JSONArray, i: Int): String {
+    if (fc.length() <= i) return ""
+    val text = fc.optJSONObject(i)
+        ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")
+        ?.optJSONObject("text") ?: return ""
+    val runs = text.optJSONArray("runs")
+    if (runs != null) {
+        val sb = StringBuilder()
+        for (k in 0 until runs.length()) sb.append(runs.optJSONObject(k)?.optString("text", "") ?: "")
+        return sb.toString()
+    }
+    return text.optString("simpleText", "")
+}
+
+private fun channelOf(raw: String): String {
+    val parts = raw.split("•").map { it.replace(' ', ' ').trim() }.filter { it.isNotEmpty() }
+    if (parts.isEmpty()) return ""
+    val first = parts[0].lowercase()
+    if (first in listOf("lagu", "video", "album", "single", "ep") && parts.size > 1) return parts[1]
+    return parts[0]
+}
+
+private fun vidOf(item: JSONObject): String {
+    var id = item.optJSONObject("playlistItemData")?.optString("videoId", "") ?: ""
+    if (id.isBlank()) {
+        id = item.optJSONObject("navigationEndpoint")
+            ?.optJSONObject("watchEndpoint")?.optString("videoId", "") ?: ""
+    }
+    return id
+}
+
+private fun itemTrack(item: JSONObject): Track? {
+    val id = vidOf(item)
+    if (id.isBlank()) return null
+    val fc = item.optJSONArray("flexColumns") ?: return null
+    return Track(id, clean(colText(fc, 0)), channelOf(colText(fc, 1)), "https://i.ytimg.com/vi/$id/mqdefault.jpg")
+}
+
+private fun parseTracks(json: String): List<Track> {
     val j = JSONObject(json)
     if (j.has("error")) error(j.getJSONObject("error").optString("message", "Gagal"))
-    val items = j.optJSONArray("items") ?: return emptyList()
-    val out = ArrayList<Track>()
-    for (i in 0 until items.length()) {
-        val o = items.getJSONObject(i)
-        val sn = o.optJSONObject("snippet") ?: continue
-        val st = o.optJSONObject("status")
-        if (st != null && !st.optBoolean("embeddable", true)) continue
-        val idv = o.opt("id")
-        val id = if (idv is JSONObject) idv.optString("videoId") else o.optString("id")
-        if (id.isBlank()) continue
-        out.add(
-            Track(
-                id, clean(sn.optString("title")), clean(sn.optString("channelTitle")),
-                "https://i.ytimg.com/vi/$id/mqdefault.jpg",
-            ),
-        )
+    val items = ArrayList<JSONObject>()
+    collectItems(j, items)
+    val seen = LinkedHashMap<String, Track>()
+    for (item in items) {
+        val t = itemTrack(item) ?: continue
+        seen.putIfAbsent(t.id, t)
     }
-    return out
+    return ArrayList(seen.values)
 }
 
 // ---------- Lirik (LRCLIB) ----------
@@ -296,11 +379,7 @@ object MusicState {
             if (r.isEmpty()) msg = "Tidak ada hasil."
         } catch (e: Exception) {
             val m = e.message ?: ""
-            msg = if (m.contains("quota", ignoreCase = true)) {
-                "Kuota pencarian harian habis. Coba lagi besok, atau tempel tautan YouTube langsung."
-            } else {
-                "Gagal memuat: $m"
-            }
+            msg = "Gagal memuat: $m"
         } finally {
             loading = false
         }
@@ -309,10 +388,7 @@ object MusicState {
     suspend fun popular() {
         heading = "Populer sekarang"
         fetch {
-            val base = API + "videos?part=snippet,status&chart=mostPopular&regionCode=ID&maxResults=25&key=" + BuildConfig.YT_KEY
-            runCatching { parseVideos(httpGet("$base&videoCategoryId=10")) }.getOrNull()
-                ?.takeIf { it.isNotEmpty() }
-                ?: parseVideos(httpGet(base))
+            parseTracks(httpPost("browse", itBody(browseId = "FEmusic_home"))).take(25)
         }
     }
 
@@ -325,9 +401,7 @@ object MusicState {
             return
         }
         fetch {
-            val u = API + "search?part=snippet&type=video&videoEmbeddable=true&videoCategoryId=10&maxResults=20&q=" +
-                URLEncoder.encode(q, "UTF-8") + "&key=" + BuildConfig.YT_KEY
-            parseVideos(httpGet(u)).also { cache[key] = it }
+            parseTracks(httpPost("search", itBody(query = q))).also { cache[key] = it }
         }
     }
 
