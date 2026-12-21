@@ -44,14 +44,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.auth
 import com.google.firebase.auth.userProfileChangeRequest
-import com.google.firebase.firestore.Firebase
 import com.google.firebase.firestore.firestore
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -201,15 +199,13 @@ fun AuthScreen() {
                                             //    tidak boleh bentrok dengan nama user lama.
                                             try {
                                                 db.runTransaction { t ->
-                                                    val snap = Tasks.await(t.get(uRef))
+                                                    val snap = t.get(uRef)
                                                     if (snap.exists()) throw IllegalStateException("USERNAME_TAKEN")
-                                                    val clash = Tasks.await(
-                                                        t.get(
+                                                    val clash = t.get(
                                                             db.collection("users")
                                                                 .whereEqualTo("nameLower", unameLower)
                                                                 .limit(1)
                                                         )
-                                                    )
                                                     if (!clash.isEmpty) throw IllegalStateException("USERNAME_TAKEN")
                                                     t.set(uRef, mapOf("status" to "pending"))
                                                     null
@@ -226,7 +222,7 @@ fun AuthScreen() {
                                             val uid = a.currentUser?.uid ?: ""
                                             // 3) Lengkapi reserve (tandai uid) + buat profil user.
                                             db.runTransaction { t ->
-                                                val snap = Tasks.await(t.get(uRef))
+                                                val snap = t.get(uRef)
                                                 if (!snap.exists() || snap.getString("uid") != null) {
                                                     throw IllegalStateException("USERNAME_STOLEN")
                                                 }
