@@ -197,16 +197,19 @@ fun AuthScreen() {
                                             // 1) Reserve username SECARA ATOMIK sebelum akun dibuat:
                                             //    dokumen usernames/{username} tidak boleh ada, dan
                                             //    tidak boleh bentrok dengan nama user lama.
+                                            // Cek nama dulu (query biasa, di luar transaction)
+                                            val clash = db.collection("users")
+                                                .whereEqualTo("nameLower", unameLower)
+                                                .limit(1)
+                                                .get().await()
+                                            if (!clash.isEmpty) {
+                                                error = "Username \"${uname}\" sudah dipakai. Pilih yang lain."
+                                                return@launch
+                                            }
                                             try {
                                                 db.runTransaction { t ->
                                                     val snap = t.get(uRef)
                                                     if (snap.exists()) throw IllegalStateException("USERNAME_TAKEN")
-                                                    val clash = t.get(
-                                                            db.collection("users")
-                                                                .whereEqualTo("nameLower", unameLower)
-                                                                .limit(1)
-                                                        )
-                                                    if (!clash.isEmpty) throw IllegalStateException("USERNAME_TAKEN")
                                                     t.set(uRef, mapOf("status" to "pending"))
                                                     null
                                                 }.await()
