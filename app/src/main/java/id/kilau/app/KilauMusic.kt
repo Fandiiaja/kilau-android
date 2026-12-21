@@ -1,6 +1,8 @@
 package id.kilau.app
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.BitmapFactory
 import android.text.Html
 import android.view.ViewGroup
@@ -357,6 +359,77 @@ object LyricsState {
     }
 }
 
+// Saring lagu dangdut/koplo dari rak beranda: beranda harus menonjolkan
+// lagu yang biasa didengarkan pengguna, bukan konten dangdut umum.
+private val dangdutRe =
+    Regex("(?i)dangdut|koplo|campursari|campur sari|pantura|jaipong|monata|soneta|new pallapa|om pallapa")
+
+private fun isDangdut(t: Track): Boolean =
+    dangdutRe.containsMatchIn(t.title) || dangdutRe.containsMatchIn(t.channel)
+
+// ---------- Riwayat dengar lokal (tanpa akun) ----------
+// Bahan beranda personal: rak "Sering diputar" dan benih "Mix untuk kamu".
+
+private class HistEntry(val track: Track, val count: Long, val last: Long)
+
+object MusicHistory {
+    private const val PREFS = "kilau_music_history"
+    private const val KEY = "hist"
+    private const val MAX = 200
+    private var prefs: SharedPreferences? = null
+
+    fun init(ctx: Context) {
+        if (prefs == null) prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    }
+
+    private fun read(): JSONObject = synchronized(this) {
+        val p = prefs ?: return JSONObject()
+        runCatching { JSONObject(p.getString(KEY, "{}")) }.getOrDefault(JSONObject())
+    }
+
+    private fun keysOf(j: JSONObject): List<String> {
+        val out = ArrayList<String>()
+        val it = j.keys()
+        while (it.hasNext()) out.add(it.next())
+        return out
+    }
+
+    fun record(t: Track) {
+        if (t.id.isBlank()) return
+        synchronized(this) {
+            val j = read()
+            val e = j.optJSONObject(t.id) ?: JSONObject()
+            e.put("title", t.title).put("channel", t.channel).put("thumb", t.thumb)
+            e.put("count", e.optInt("count", 0) + 1)
+            e.put("last", System.currentTimeMillis())
+            j.put(t.id, e)
+            val excess = j.length() - MAX
+            if (excess > 0) {
+                val oldest = keysOf(j).sortedBy { j.optJSONObject(it)?.optLong("last", 0L) ?: 0L }
+                for (id in oldest.take(excess)) j.remove(id)
+            }
+            prefs?.edit()?.putString(KEY, j.toString())?.apply()
+        }
+    }
+
+    fun top(n: Int): List<Track> {
+        val j = read()
+        val entries = ArrayList<HistEntry>()
+        for (id in keysOf(j)) {
+            val e = j.optJSONObject(id) ?: continue
+            entries.add(
+                HistEntry(
+                    Track(id, e.optString("title", ""), e.optString("channel", ""), e.optString("thumb", "")),
+                    e.optLong("count", 0L),
+                    e.optLong("last", 0L),
+                )
+            )
+        }
+        entries.sortWith(compareByDescending<HistEntry> { it.count }.thenByDescending { it.last })
+        return entries.take(n).map { it.track }
+    }
+}
+
 // ---------- Status pemutar ----------
 
 object MusicState {
@@ -399,6 +472,7 @@ object MusicState {
         queue = list
         qIndex = i
         current = list[i]
+        MusicHistory.record(list[i])
         posMs = 0L
         durS = 0.0
         LyricsState.reset()
@@ -410,6 +484,7 @@ object MusicState {
         queue = listOf(t)
         qIndex = 0
         current = t
+        MusicHistory.record(t)
         posMs = 0L
         durS = 0.0
         radioOrder = emptyList()
@@ -529,25 +604,40 @@ object MusicState {
         }
     }
 
-    // Beranda ala Spotify: rak "Mix lagu" resmi YT Music dulu (cepat tampil),
-    // lalu rak-rak genre dimuat satu per satu menyusul.
+    // Beranda personal: rak dari riwayat dengar lokal dulu ("Sering
+    // diputar" + "Mix untuk kamu" dari radio My Mix), lalu rak resmi YT
+    // Music yang sudah disaring dari dangdut.
     suspend fun popular() {
         heading = "Beranda"
         loading = true
         msg = null
+        val out = ArrayList<Shelf>()
+        val top = MusicHistory.top(10)
+        if (top.isNotEmpty()) {
+            out.add(Shelf("Sering diputar", top))
+            try {
+                val mix = withContext(Dispatchers.IO) {
+                    parseRadio(httpPost("next", itBody(videoId = top[0].id)), top[0].id)
+                }
+                if (mix.isNotEmpty()) out.add(Shelf("Mix untuk kamu", (top + mix).distinctBy { it.id }))
+            } catch (_: Exception) {
+            }
+        }
         try {
             val home = withContext(Dispatchers.IO) {
-                parseShelves(httpPost("browse", itBody(browseId = "FEmusic_home")))
+                parseShelves(httpPost("browse", itBody(browseId = "FEmusic_home"))).mapNotNull { s ->
+                    val kept = s.tracks.filterNot(::isDangdut)
+                    if (kept.isEmpty()) null else Shelf(s.title, kept)
+                }
             }
-            shelves = home
+            out.addAll(home)
         } catch (e: Exception) {
             msg = "Gagal memuat: ${e.message ?: ""}"
-        } finally {
-            loading = false
         }
+        shelves = out
+        loading = false
         val genres = listOf(
             "Pop Indonesia" to "lagu pop indonesia terpopuler",
-            "Dangdut & Koplo" to "dangdut koplo terbaru",
             "Indie Indonesia" to "lagu indie indonesia terbaik",
             "Rock Indonesia" to "lagu rock indonesia",
             "Santai & Akustik" to "lagu santai akustik",
@@ -555,7 +645,7 @@ object MusicState {
         for ((name, q) in genres) {
             try {
                 val r = withContext(Dispatchers.IO) {
-                    parseTracks(httpPost("search", itBody(query = q))).take(14)
+                    parseTracks(httpPost("search", itBody(query = q))).filterNot(::isDangdut).take(14)
                 }
                 if (r.isNotEmpty()) shelves = shelves + Shelf(name, r)
             } catch (_: Exception) {

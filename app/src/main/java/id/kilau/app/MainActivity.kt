@@ -12,6 +12,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ThemeSettings.load(this)
+        MusicHistory.init(applicationContext)
         enableEdgeToEdge()
         handleLink(intent)
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -31,9 +32,9 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         // Tidak lagi menjeda musik saat keluar aplikasi: kalau sedang
-        // memutar, nyalakan foreground service agar lagu lanjut di
-        // background dengan notifikasi + kontrol media.
-        if (MusicState.pState == 1) KilauMusicService.start(this)
+        // memutar (atau buffering), nyalakan foreground service agar lagu
+        // lanjut di background dengan notifikasi + kontrol media.
+        if (MusicState.pState == 1 || MusicState.pState == 3) KilauMusicService.start(this)
     }
 
     override fun onNewIntent(intent: Intent) {
