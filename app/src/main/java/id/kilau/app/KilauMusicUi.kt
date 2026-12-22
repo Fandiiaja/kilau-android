@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.lazy.items
@@ -49,7 +51,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 private fun TrackRow(t: Track, selected: Boolean, onClick: () -> Unit) {
-    val bmp = rememberThumb(t.thumb)
+    val bmp = rememberThumb(t.thumb.replace("mqdefault", "hqdefault"))
     Row(
         Modifier
             .fillMaxWidth()
@@ -75,7 +77,7 @@ private fun TrackRow(t: Track, selected: Boolean, onClick: () -> Unit) {
 // Baris lagu ringkas untuk pratinjau di beranda.
 @Composable
 private fun TrackRowCompact(t: Track, onClick: () -> Unit) {
-    val bmp = rememberThumb(t.thumb)
+    val bmp = rememberThumb(t.thumb.replace("mqdefault", "hqdefault"))
     Row(
         Modifier
             .fillMaxWidth()
@@ -103,11 +105,12 @@ private fun TrackRowCompact(t: Track, onClick: () -> Unit) {
 // Kartu lagu untuk rak horizontal beranda.
 @Composable
 private fun TrackCard(t: Track, onClick: () -> Unit) {
-    val bmp = rememberThumb(t.thumb)
+    val bmp = rememberThumb(t.thumb.replace("mqdefault", "hqdefault"))
     Column(
         Modifier
             .width(148.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = .04f))
             .clickable(onClick = onClick)
             .padding(6.dp),
     ) {
@@ -134,7 +137,7 @@ private fun TrackCard(t: Track, onClick: () -> Unit) {
 
 @Composable
 private fun CollageTile(t: Track) {
-    val bmp = rememberThumb(t.thumb)
+    val bmp = rememberThumb(t.thumb.replace("mqdefault", "hqdefault"))
     Box(Modifier.size(60.dp).background(Gabsy.Panel)) {
         if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
@@ -148,8 +151,9 @@ private fun HeroCard(s: Shelf) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Gabsy.Panel)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color.White.copy(alpha = .06f))
+            .border(1.dp, Color.White.copy(alpha = .10f), RoundedCornerShape(24.dp))
             .clickable { MusicState.play(s.tracks, 0) }
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -202,30 +206,6 @@ private fun ShelfSection(s: Shelf) {
 }
 
 @Composable
-private fun MusicTabs(sel: Int, onSel: (Int) -> Unit) {
-    val names = listOf("Beranda", "Cari")
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        names.forEachIndexed { i, n ->
-            val on = i == sel
-            val shape = RoundedCornerShape(50)
-            Box(
-                Modifier
-                    .clip(shape)
-                    .background(if (on) Gabsy.Ink else Color.Transparent)
-                    .border(1.dp, if (on) Gabsy.Ink else Gabsy.Line, shape)
-                    .clickable { onSel(i) }
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-            ) {
-                Text(n, color = if (on) Gabsy.Bg else Gabsy.Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            }
-        }
-    }
-}
-
-@Composable
 private fun Credit() {
     Text(
         "Lagu dari YouTube. Lirik dari LRCLIB dan Better Lyrics.", fontSize = 11.sp, color = Gabsy.Mute,
@@ -243,7 +223,7 @@ private fun HomeTab(modifier: Modifier) {
         }
     } else if (shelves.isEmpty()) {
         Text(
-            "Rak lagu belum termuat. Buka tab Cari untuk mencari lagu.",
+            "Rak lagu belum termuat. Ketuk ikon kaca pembesar untuk mencari lagu.",
             color = Gabsy.Mute, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
         )
@@ -278,7 +258,9 @@ private fun SearchTab(q: String, onQ: (String) -> Unit, onSubmit: () -> Unit, mo
                 keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onSubmit) { Text("Cari") }
+            IconButton(onClick = onSubmit) {
+                Icon(Icons.Filled.Search, contentDescription = "Cari")
+            }
         }
         Text(
             MusicState.heading, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Gabsy.Mute,
@@ -303,13 +285,14 @@ private fun SearchTab(q: String, onQ: (String) -> Unit, onSubmit: () -> Unit, mo
 @Composable
 private fun MiniPlayer() {
     val cur = MusicState.current ?: return
-    val bmp = rememberThumb(cur.thumb)
+    val bmp = rememberThumb(cur.thumb.replace("mqdefault", "hqdefault"))
     val accent = MaterialTheme.colorScheme.primary
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Gabsy.Panel),
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = .07f))
+            .border(1.dp, Color.White.copy(alpha = .12f), RoundedCornerShape(18.dp)),
     ) {
         Row(
             Modifier
@@ -426,13 +409,21 @@ fun MusicScreen(onExit: () -> Unit = {}) {
                 )
             }
             Text(
-                "Musik", fontWeight = FontWeight.ExtraBold, fontSize = 26.sp,
-                modifier = Modifier.weight(1f).padding(start = 6.dp),
+                if (tab == 1) "Cari lagu" else "Musik",
+                fontWeight = FontWeight.ExtraBold, fontSize = 24.sp,
+                modifier = Modifier.weight(1f).padding(start = 2.dp),
             )
+            IconButton(onClick = { MusicState.tab = if (tab == 1) 0 else 1 }) {
+                Icon(
+                    if (tab == 1) Icons.Filled.Close else Icons.Filled.Search,
+                    contentDescription = if (tab == 1) "Tutup cari" else "Cari lagu",
+                )
+            }
             Row(
                 Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(Gabsy.Panel)
+                    .background(Color.White.copy(alpha = .07f))
+                    .border(1.dp, Color.White.copy(alpha = .10f), RoundedCornerShape(50))
                     .clickable { acak() }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -442,7 +433,6 @@ fun MusicScreen(onExit: () -> Unit = {}) {
                 Text("Acak", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        MusicTabs(tab) { MusicState.tab = it }
         // Pemutar YouTube sudah di-host di KilauApp (di atas semua tab),
         // jadi tidak dibuat ulang di sini lagi.
         MusicState.msg?.let {
