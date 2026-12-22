@@ -1,5 +1,6 @@
 package id.kilau.app
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -8,6 +9,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +32,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -90,7 +93,7 @@ private fun dominantColor(bmp: ImageBitmap): Color {
 @Composable
 fun NowPlayingScreen() {
     val track = MusicState.current ?: return
-    val thumb = rememberThumb(track.thumb)
+    val thumb = rememberHdThumb(track.id)
     val nowMs by produceState(System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()
@@ -123,6 +126,24 @@ fun NowPlayingScreen() {
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(tint, Color(0xFF0B0B0B), Color(0xFF0B0B0B)))),
     ) {
+        // Latar glassy: cover HD diblur berat + lapisan gelap di atasnya.
+        if (thumb != null && Build.VERSION.SDK_INT >= 31) {
+            Image(
+                bitmap = thumb,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .blur(64.dp),
+            )
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(listOf(Color(0x88000000), Color(0xE6000000)))
+                    ),
+            )
+        }
 
         Column(
             modifier = Modifier
@@ -172,15 +193,13 @@ fun NowPlayingScreen() {
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(14.dp)
-                                .clip(RoundedCornerShape(20.dp)),
+                                .clip(RoundedCornerShape(24.dp)),
                         )
                     } else {
                         Box(
                             Modifier
                                 .fillMaxSize()
-                                .padding(14.dp)
-                                .clip(RoundedCornerShape(20.dp))
+                                .clip(RoundedCornerShape(24.dp))
                                 .background(Color(0xFF222222)),
                         )
                     }
@@ -224,7 +243,8 @@ fun NowPlayingScreen() {
                     Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = .12f))
+                        .background(Color.White.copy(alpha = .14f))
+                        .border(1.dp, Color.White.copy(alpha = .18f), CircleShape)
                         .clickable { showLyrics = !showLyrics },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -300,7 +320,9 @@ fun NowPlayingScreen() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color.White.copy(alpha = .08f), RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = .09f))
+                        .border(1.dp, Color.White.copy(alpha = .12f), RoundedCornerShape(16.dp))
                         .clickable { showQueue = true }
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,

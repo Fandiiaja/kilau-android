@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.BitmapFactory
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.text.Html
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
@@ -21,7 +23,10 @@ import java.net.URL
 import java.net.URLEncoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -430,6 +435,71 @@ object MusicHistory {
     }
 }
 
+// ---------- Stream audio langsung (client ANDROID_MUSIC) ----------
+// Ambil URL audio-only (m4a ±128 kbps ≈ 16 KB/s) langsung dari InnerTube —
+// jauh lebih ringan untuk jaringan lambat daripada stream video di pemutar
+// WebView, dan tidak bisa dipotong YouTube seperti embed. Mengembalikan
+// null kalau YouTube menolak (login/poToken) — pemakai lalu jatuh ke
+// pemutar WebView seperti biasa.
+
+private fun playerStream(id: String): String? {
+    val key = BuildConfig.YT_KEY
+    if (key.isBlank()) return null
+    val body = JSONObject()
+        .put("videoId", id)
+        .put("contentCheckOk", true)
+        .put(
+            "context",
+            JSONObject().put(
+                "client",
+                JSONObject()
+                    .put("clientName", "ANDROID_MUSIC")
+                    .put("clientVersion", "8.25.52")
+                    .put("hl", "id")
+                    .put("gl", "ID"),
+            ),
+        )
+    return try {
+        val c = URL("https://music.youtube.com/youtubei/v1/player?key=$key&prettyPrint=false")
+            .openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"
+            c.connectTimeout = 10000
+            c.readTimeout = 10000
+            c.doOutput = true
+            c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("User-Agent", "com.google.android.apps.youtube.music/8.25.52 (Linux; U; Android 14) gzip")
+            c.setRequestProperty("X-Goog-Api-Format-Version", "1")
+            c.setRequestProperty("X-YouTube-Client-Name", "21")
+            c.setRequestProperty("X-YouTube-Client-Version", "8.25.52")
+            c.outputStream.use { it.write(body.toString().toByteArray()) }
+            if (c.responseCode !in 200..299) return null
+            val j = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+            if (j.optJSONObject("playabilityStatus")?.optString("status") != "OK") return null
+            val formats = j.optJSONObject("streamingData")
+                ?.optJSONArray("adaptiveFormats") ?: return null
+            var best: String? = null
+            var bestBr = -1
+            for (i in 0 until formats.length()) {
+                val f = formats.optJSONObject(i) ?: continue
+                if (!f.optString("mimeType", "").startsWith("audio/mp4")) continue
+                val u = f.optString("url", "")
+                if (u.isBlank()) continue
+                val br = f.optInt("bitrate", 0)
+                if (br > bestBr) {
+                    bestBr = br
+                    best = u
+                }
+            }
+            best
+        } finally {
+            c.disconnect()
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
 // ---------- Status pemutar ----------
 
 object MusicState {
@@ -456,6 +526,9 @@ object MusicState {
     private val radioSeeds = HashSet<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val cache = HashMap<String, List<Track>>()
+    @Volatile var direct = false
+    private var mp: MediaPlayer? = null
+    private var pollJob: Job? = null
 
     private fun js(code: String) {
         val w = web ?: return
@@ -464,7 +537,86 @@ object MusicState {
 
     fun load(id: String) {
         val s = safeId(id)
+        // Mesin utama: stream audio langsung. Kalau YouTube menolak
+        // (login/poToken), jatuh otomatis ke pemutar WebView iframe.
+        scope.launch {
+            val url = withContext(Dispatchers.IO) { runCatching { playerStream(s) }.getOrNull() }
+            if (url != null) startDirect(s, url) else webLoad(s)
+        }
+    }
+
+    private fun webLoad(s: String) {
         if (ready) js("gpLoad('$s')") else pending = s
+    }
+
+    fun stopDirect() {
+        pollJob?.cancel()
+        pollJob = null
+        runCatching { mp?.stop() }
+        runCatching { mp?.release() }
+        mp = null
+        direct = false
+    }
+
+    private fun startDirect(id: String, url: String) {
+        stopDirect()
+        // Diamkan WebView supaya tidak dobel bunyi.
+        js("gpPause()")
+        val m = MediaPlayer()
+        try {
+            m.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            m.setDataSource(url)
+        } catch (e: Exception) {
+            runCatching { m.release() }
+            webLoad(id)
+            return
+        }
+        m.setOnPreparedListener { mm ->
+            mp = mm
+            direct = true
+            durS = runCatching { mm.duration / 1000.0 }.getOrDefault(0.0)
+            posMs = 0L
+            posAt = System.currentTimeMillis()
+            mm.start()
+            pState = 1
+            pollJob?.cancel()
+            pollJob = scope.launch {
+                while (isActive) {
+                    val cur = mp ?: break
+                    runCatching {
+                        if (cur.isPlaying) {
+                            posMs = cur.currentPosition.toLong()
+                            posAt = System.currentTimeMillis()
+                            pState = 1
+                        } else if (pState != 2) {
+                            pState = 3
+                        }
+                    }
+                    delay(500)
+                }
+            }
+        }
+        m.setOnCompletionListener {
+            pState = 0
+            next()
+        }
+        m.setOnErrorListener { _, _, _ ->
+            // Stream putus/ditolak di tengah jalan: kembali ke WebView.
+            stopDirect()
+            current?.let { webLoad(safeId(it.id)) }
+            true
+        }
+        pState = 3
+        mp = m
+        runCatching { m.prepareAsync() }.onFailure {
+            stopDirect()
+            webLoad(id)
+        }
     }
 
     fun play(list: List<Track>, i: Int) {
@@ -552,10 +704,33 @@ object MusicState {
     }
 
     fun seekTo(sec: Double) {
+        if (direct) {
+            val m = mp ?: return
+            runCatching {
+                m.seekTo((sec * 1000).toInt())
+                posMs = (sec * 1000).toLong()
+                posAt = System.currentTimeMillis()
+            }
+            return
+        }
         js("gpSeek($sec)")
     }
 
     fun togglePlay() {
+        if (direct) {
+            val m = mp ?: return
+            runCatching {
+                if (m.isPlaying) {
+                    m.pause()
+                    pState = 2
+                } else {
+                    m.start()
+                    pState = 1
+                    posAt = System.currentTimeMillis()
+                }
+            }
+            return
+        }
         // Keputusan jeda/putar diambil di dalam player YouTube sendiri
         // (gpToggle), supaya tidak salah arah kalau status di app basi —
         // misal tombol "Putar" di notifikasi saat lagu sebenarnya muter.
@@ -746,6 +921,31 @@ setInterval(function(){if(ready&&pl&&pl.getCurrentTime){cb('onTime',[pl.getCurre
 
 private val thumbCache = HashMap<String, ImageBitmap>()
 
+// Cover HD: coba maxresdefault dulu, jatuh ke hqdefault kalau tidak ada.
+@Composable
+fun rememberHdThumb(id: String): ImageBitmap? {
+    val bmp by produceState<ImageBitmap?>(null, id) {
+        if (id.isBlank()) return@produceState
+        value = withContext(Dispatchers.IO) {
+            for (u in listOf(
+                "https://i.ytimg.com/vi/$id/maxresdefault.jpg",
+                "https://i.ytimg.com/vi/$id/hqdefault.jpg",
+            )) {
+                val b = runCatching {
+                    URL(u).openStream().use { BitmapFactory.decodeStream(it) }
+                }.getOrNull()
+                if (b != null && b.width >= 320) {
+                    val ib = b.asImageBitmap()
+                    thumbCache[u] = ib
+                    return@withContext ib
+                }
+            }
+            null
+        }
+    }
+    return bmp
+}
+
 @Composable
 fun rememberThumb(url: String): ImageBitmap? {
     val bmp by produceState<ImageBitmap?>(thumbCache[url], url) {
@@ -782,6 +982,7 @@ fun PlayerBox(modifier: Modifier) {
         onDispose {
             MusicState.web = null
             MusicState.ready = false
+            MusicState.stopDirect()
             runCatching { web.evaluateJavascript("gpPause()", null) }
             (web.parent as? ViewGroup)?.removeView(web)
             web.destroy()

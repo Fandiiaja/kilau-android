@@ -45,6 +45,8 @@ class KilauMusicService : Service() {
     private lateinit var session: MediaSession
     private val handler = Handler(Looper.getMainLooper())
     private var endedTicks = 0
+    private var lastPos = -1L
+    private var stuckTicks = 0
     private var wl: PowerManager.WakeLock? = null
     private var artId: String? = null
     private var art: Bitmap? = null
@@ -216,6 +218,13 @@ class KilauMusicService : Service() {
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, (MusicState.durS * 1000).toLong())
                 .build()
         )
+        // Deteksi macet: posisi tidak maju padahal "memutar" → tampilkan
+        // sebagai buffering dengan speed 0 supaya posisi di notifikasi
+        // tidak diekstrapolasi sistem (tidak "bohong muter").
+        val frozen = playing() && MusicState.posMs == lastPos
+        stuckTicks = if (frozen) stuckTicks + 1 else 0
+        lastPos = MusicState.posMs
+        val stalled = stuckTicks >= 3
         session.setPlaybackState(
             PlaybackState.Builder()
                 .setActions(
@@ -224,8 +233,12 @@ class KilauMusicService : Service() {
                         PlaybackState.ACTION_STOP
                 )
                 .setState(
-                    if (playing()) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
-                    MusicState.posMs, 1f
+                    when {
+                        !playing() -> PlaybackState.STATE_PAUSED
+                        stalled -> PlaybackState.STATE_BUFFERING
+                        else -> PlaybackState.STATE_PLAYING
+                    },
+                    MusicState.posMs, if (stalled) 0f else 1f
                 )
                 .build()
         )

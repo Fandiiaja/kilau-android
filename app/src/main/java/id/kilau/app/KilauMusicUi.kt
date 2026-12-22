@@ -3,6 +3,7 @@ package id.kilau.app
 import androidx.compose.foundation.Image
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.Icons
@@ -44,7 +45,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 private fun TrackRow(t: Track, selected: Boolean, onClick: () -> Unit) {
-    val bmp = rememberThumb(t.thumb)
+    val bmp = rememberThumb(t.thumb.replace("mqdefault", "hqdefault"))
     Row(
         Modifier
             .fillMaxWidth()
@@ -98,11 +99,12 @@ private fun TrackRowCompact(t: Track, onClick: () -> Unit) {
 // Kartu lagu untuk rak horizontal beranda.
 @Composable
 private fun TrackCard(t: Track, onClick: () -> Unit) {
-    val bmp = rememberThumb(t.thumb)
+    val bmp = rememberThumb(t.thumb.replace("mqdefault", "hqdefault"))
     Column(
         Modifier
             .width(148.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = .04f))
             .clickable(onClick = onClick)
             .padding(6.dp),
     ) {
@@ -143,8 +145,9 @@ private fun HeroCard(s: Shelf) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(Gabsy.Panel)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color.White.copy(alpha = .06f))
+            .border(1.dp, Color.White.copy(alpha = .10f), RoundedCornerShape(24.dp))
             .clickable { MusicState.play(s.tracks, 0) }
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -273,7 +276,9 @@ private fun SearchTab(q: String, onQ: (String) -> Unit, onSubmit: () -> Unit, mo
                 keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onSubmit) { Text("Cari") }
+            IconButton(onClick = onSubmit) {
+                Icon(Icons.Filled.Search, contentDescription = "Cari")
+            }
         }
         Text(
             MusicState.heading, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Gabsy.Mute,
@@ -298,12 +303,13 @@ private fun SearchTab(q: String, onQ: (String) -> Unit, onSubmit: () -> Unit, mo
 @Composable
 private fun MiniPlayer() {
     val cur = MusicState.current ?: return
-    val bmp = rememberThumb(cur.thumb)
+    val bmp = rememberThumb(cur.thumb.replace("mqdefault", "hqdefault"))
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Gabsy.Panel),
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color.White.copy(alpha = .07f))
+            .border(1.dp, Color.White.copy(alpha = .12f), RoundedCornerShape(18.dp)),
     ) {
         Row(
             Modifier
