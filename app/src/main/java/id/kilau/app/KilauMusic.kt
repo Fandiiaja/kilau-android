@@ -522,6 +522,10 @@ object MusicState {
     var nowPlayingOpen by mutableStateOf(false)
     var shelves by mutableStateOf<List<Shelf>>(emptyList())
     var shuffle by mutableStateOf(false)
+    // Diagnostik singkat untuk pemilik app: mesin mana yang aktif dan
+    // error terakhir — tampil kecil di bawah header halaman Musik.
+    var diag by mutableStateOf<String?>(null)
+    private var webErrors = 0
     private var radioOrder: List<Track> = emptyList()
     private val radioSeeds = HashSet<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -570,7 +574,13 @@ object MusicState {
         // (login/poToken), jatuh otomatis ke pemutar WebView iframe.
         scope.launch {
             val url = withContext(Dispatchers.IO) { runCatching { playerStream(s) }.getOrNull() }
-            if (url != null) startDirect(s, url) else webLoad(s)
+            if (url != null) {
+                diag = "mesin: stream audio langsung"
+                startDirect(s, url)
+            } else {
+                diag = "mesin: WebView embed (stream langsung ditolak YouTube)"
+                webLoad(s)
+            }
         }
     }
 
@@ -636,6 +646,7 @@ object MusicState {
         }
         m.setOnErrorListener { _, _, _ ->
             // Stream putus/ditolak di tengah jalan: kembali ke WebView.
+            diag = "stream langsung putus — kembali ke WebView"
             stopDirect()
             current?.let { webLoad(safeId(it.id)) }
             true
@@ -654,6 +665,7 @@ object MusicState {
         qIndex = i
         current = list[i]
         MusicHistory.record(list[i])
+        webErrors = 0
         posMs = 0L
         durS = 0.0
         LyricsState.reset()
@@ -667,6 +679,7 @@ object MusicState {
         qIndex = 0
         current = t
         MusicHistory.record(t)
+        webErrors = 0
         posMs = 0L
         durS = 0.0
         radioOrder = emptyList()
@@ -775,9 +788,28 @@ object MusicState {
         if (p != null) js("gpLoad('$p')") else current?.let { js("gpCue('${safeId(it.id)}')") }
     }
 
-    fun onError() {
-        msg = "Video ini tidak bisa diputar di aplikasi. Lanjut ke lagu berikutnya."
-        next()
+    // Embed WebView error: coba sekali lagi lewat stream langsung dulu;
+    // kalau tetap gagal baru lanjut lagu berikutnya (tidak gonta-ganti
+    // instan seperti v0.2.1).
+    fun onError(code: Int = 0) {
+        val t = current ?: return
+        webErrors++
+        if (!direct && webErrors <= 2) {
+            diag = "embed error $code — coba stream langsung"
+            scope.launch {
+                val s = safeId(t.id)
+                val url = withContext(Dispatchers.IO) { runCatching { playerStream(s) }.getOrNull() }
+                if (url != null) {
+                    startDirect(s, url)
+                } else {
+                    msg = "Video ini tidak bisa diputar di aplikasi. Lanjut ke lagu berikutnya."
+                    next()
+                }
+            }
+        } else {
+            msg = "Video ini tidak bisa diputar di aplikasi. Lanjut ke lagu berikutnya."
+            next()
+        }
     }
 
     fun appPaused() {
@@ -917,7 +949,7 @@ class PlayerBridge {
 
     @JavascriptInterface
     fun onError(c: Double) {
-        MusicState.onError()
+        MusicState.onError(c.toInt())
     }
 }
 
@@ -1004,9 +1036,10 @@ fun PlayerBox(modifier: Modifier) {
             webChromeClient = WebChromeClient()
             webViewClient = WebViewClient()
             addJavascriptInterface(PlayerBridge(), "Android")
-            // Base URL asli YouTube: origin bawa embed sebelumnya (domain
-            // palsu) bisa bikin stream dipotong YouTube setelah beberapa detik.
-            loadDataWithBaseURL("https://www.youtube.com", PLAYER_HTML, "text/html", "UTF-8", null)
+            // Origin domain sendiri: base URL youtube.com (v0.2.1) justru
+            // membuat embed error instan di semua video, jadi kembali ke
+            // domain app seperti versi yang bisa memutar.
+            loadDataWithBaseURL("https://id.kilau.app", PLAYER_HTML, "text/html", "UTF-8", null)
         }
     }
     DisposableEffect(web) {

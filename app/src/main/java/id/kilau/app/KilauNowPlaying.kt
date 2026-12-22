@@ -407,7 +407,7 @@ fun NowPlayingScreen() {
                         }
                     }
                     LazyColumn(Modifier.weight(1f)) {
-                        itemsIndexed(MusicState.queue) { i, t ->
+                        itemsIndexed(MusicState.queue, key = { i, t -> "$i-${t.id}" }) { i, t ->
                             val isCur = i == MusicState.qIndex
                             Row(
                                 Modifier

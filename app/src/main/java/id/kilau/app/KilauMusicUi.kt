@@ -441,6 +441,13 @@ fun MusicScreen(onExit: () -> Unit = {}) {
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
         }
+        MusicState.diag?.let {
+            Text(
+                it, color = Gabsy.Mute, fontSize = 11.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 1.dp),
+            )
+        }
         when (tab) {
             0 -> HomeTab(Modifier.weight(1f).fillMaxWidth())
             else -> SearchTab(q, { q = it }, { submit() }, Modifier.weight(1f).fillMaxWidth())
