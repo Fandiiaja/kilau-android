@@ -128,12 +128,12 @@ class KilauMusicService : Service() {
 
     private fun playing(): Boolean = MusicState.pState == 1 || MusicState.pState == 3
 
-    // Unduh album art di thread belakang; notifikasi berikutnya
-    // (atau refresh 1-detik) otomatis memakai hasilnya.
+    // Cover notifikasi: pakai cache app dulu (instan saat ganti lagu),
+    // lalu unduh versi hqdefault di thread belakang untuk memperjelas.
     private fun loadArt(t: Track?) {
         if (t == null || t.id == artId) return
         artId = t.id
-        art = null
+        art = cachedArt(t)
         Thread {
             val b = runCatching {
                 URL("https://i.ytimg.com/vi/${t.id}/hqdefault.jpg").openStream()

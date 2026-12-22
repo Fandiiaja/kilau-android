@@ -14,6 +14,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         ThemeSettings.load(this)
         MusicHistory.init(applicationContext)
+        MusicState.initAudio(applicationContext)
         enableEdgeToEdge()
         handleLink(intent)
         if (Build.VERSION.SDK_INT >= 33 &&

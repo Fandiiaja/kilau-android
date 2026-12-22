@@ -51,7 +51,8 @@ import kotlinx.coroutines.launch
 
 @Composable
 private fun TrackRow(t: Track, selected: Boolean, onClick: () -> Unit) {
-    val bmp = rememberThumb(t.thumb.replace("mqdefault", "hqdefault"))
+    // mqdefault: kecil, cepat, dan hampir selalu sudah ada di cache.
+    val bmp = rememberThumb(t.thumb)
     Row(
         Modifier
             .fillMaxWidth()
@@ -77,7 +78,7 @@ private fun TrackRow(t: Track, selected: Boolean, onClick: () -> Unit) {
 // Baris lagu ringkas untuk pratinjau di beranda.
 @Composable
 private fun TrackRowCompact(t: Track, onClick: () -> Unit) {
-    val bmp = rememberThumb(t.thumb.replace("mqdefault", "hqdefault"))
+    val bmp = rememberThumb(t.thumb)
     Row(
         Modifier
             .fillMaxWidth()
@@ -137,7 +138,7 @@ private fun TrackCard(t: Track, onClick: () -> Unit) {
 
 @Composable
 private fun CollageTile(t: Track) {
-    val bmp = rememberThumb(t.thumb.replace("mqdefault", "hqdefault"))
+    val bmp = rememberThumb(t.thumb)
     Box(Modifier.size(60.dp).background(Gabsy.Panel)) {
         if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
@@ -285,7 +286,7 @@ private fun SearchTab(q: String, onQ: (String) -> Unit, onSubmit: () -> Unit, mo
 @Composable
 private fun MiniPlayer() {
     val cur = MusicState.current ?: return
-    val bmp = rememberThumb(cur.thumb.replace("mqdefault", "hqdefault"))
+    val bmp = rememberThumb(cur.thumb)
     val accent = MaterialTheme.colorScheme.primary
     Column(
         Modifier
