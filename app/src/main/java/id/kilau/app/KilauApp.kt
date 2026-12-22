@@ -168,35 +168,31 @@ val sampleStories = listOf(
 private val tabNames = listOf("Beranda", "Musik", "Buat", "Chat", "Profil")
 private val tabIcons = listOf(KilauIcons.Home, MusicIcon, KilauIcons.Add, KilauIcons.Comment)
 
-// Tab aktif aplikasi — global supaya halaman (mis. Musik) bisa
-// menutup dirinya sendiri dan kembali ke beranda.
-object AppNav {
-    var tab by mutableIntStateOf(0)
-}
-
 @Composable
 fun KilauApp() {
     KilauTheme {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            var tab by remember { mutableIntStateOf(0) }
              Box(Modifier.fillMaxSize().imePadding()) {
-                // Pemutar WebView hidup di luar tab supaya lagu tetap muter
-                // saat pindah tab maupun saat aplikasi berjalan di background.
+                // Pemutar YouTube (WebView 1dp) di-host DI ATAS semua tab:
+                // pindah tab tidak lagi membongkar WebView-nya, jadi musik
+                // tetap jalan saat pengguna ke Feed/Chat/Profil.
                 PlayerBox(Modifier.size(1.dp))
-                when (AppNav.tab) {
+                when (tab) {
                     0 -> HomeScreen()
-                    1 -> MusicScreen()
-                    2 -> CreateFlow(onPosted = { AppNav.tab = 0 }, onClose = { AppNav.tab = 0 })
+                    1 -> MusicScreen(onExit = { tab = 0 })
+                    2 -> CreateFlow(onPosted = { tab = 0 }, onClose = { tab = 0 })
                     3 -> ChatListScreen()
                     else -> ProfileScreen()
                 }
                              PeopleHost(); PostViewerHost()
                 AnimatedVisibility(
-                    visible = !imeShown() && !MusicState.nowPlayingOpen && AppNav.tab != 1,
+                    visible = !imeShown() && !MusicState.nowPlayingOpen && tab != 1,
                     modifier = Modifier.align(Alignment.BottomCenter),
                     enter = slideInVertically { it } + fadeIn(),
                     exit = slideOutVertically { it } + fadeOut(),
                 ) {
-                    NavBar(AppNav.tab, { AppNav.tab = it; PeopleUi.closeAll() })
+                    NavBar(tab, { tab = it; PeopleUi.closeAll() })
                 }
 CommentSheetHost(); ShareHost(); ChatHost(); UpdateHost()
             }

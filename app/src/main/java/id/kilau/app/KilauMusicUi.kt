@@ -1,15 +1,17 @@
 package id.kilau.app
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.lazy.items
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.fadeOut
@@ -35,6 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -73,7 +77,7 @@ private fun TrackRow(t: Track, selected: Boolean, onClick: () -> Unit) {
 // Baris lagu ringkas untuk pratinjau di beranda.
 @Composable
 private fun TrackRowCompact(t: Track, onClick: () -> Unit) {
-    val bmp = rememberThumb(t.thumb)
+    val bmp = rememberThumb(t.thumb.replace("mqdefault", "hqdefault"))
     Row(
         Modifier
             .fillMaxWidth()
@@ -133,7 +137,7 @@ private fun TrackCard(t: Track, onClick: () -> Unit) {
 
 @Composable
 private fun CollageTile(t: Track) {
-    val bmp = rememberThumb(t.thumb)
+    val bmp = rememberThumb(t.thumb.replace("mqdefault", "hqdefault"))
     Box(Modifier.size(60.dp).background(Gabsy.Panel)) {
         if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
@@ -277,11 +281,12 @@ private fun SearchTab(q: String, onQ: (String) -> Unit, onSubmit: () -> Unit, mo
     }
 }
 
-// Mini player menempel di bawah layar + garis progres + tombol next.
+// Mini player menempel di bawah layar: tombol play dengan cincin progres bulat.
 @Composable
 private fun MiniPlayer() {
     val cur = MusicState.current ?: return
     val bmp = rememberThumb(cur.thumb.replace("mqdefault", "hqdefault"))
+    val accent = MaterialTheme.colorScheme.primary
     Column(
         Modifier
             .fillMaxWidth()
@@ -315,34 +320,40 @@ private fun MiniPlayer() {
             IconButton(onClick = { MusicState.toggleShuffle() }) {
                 Icon(
                     Icons.Filled.Shuffle, contentDescription = "Acak",
-                    tint = if (MusicState.shuffle) MaterialTheme.colorScheme.primary else Gabsy.Mute,
+                    tint = if (MusicState.shuffle) accent else Gabsy.Mute,
                 )
             }
-            IconButton(onClick = { MusicState.togglePlay() }) {
-                Icon(
-                    if (MusicState.pState == 1) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = "Putar atau jeda",
-                )
+            // Tombol play/pause dengan cincin progres membulat (gaya YT Music).
+            Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+                val frac = if (MusicState.durS > 0)
+                    (MusicState.posMs / 1000.0 / MusicState.durS).coerceIn(0.0, 1.0) else 0.0
+                Canvas(Modifier.fillMaxSize()) {
+                    val stroke = 3.dp.toPx()
+                    drawArc(
+                        color = Gabsy.Line,
+                        startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    )
+                    drawArc(
+                        color = accent,
+                        startAngle = -90f, sweepAngle = (frac * 360.0).toFloat(), useCenter = false,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
+                    )
+                }
+                IconButton(onClick = { MusicState.togglePlay() }, modifier = Modifier.size(44.dp)) {
+                    Icon(
+                        if (MusicState.pState == 1) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = "Putar atau jeda",
+                    )
+                }
             }
-            IconButton(onClick = { MusicState.next() }) {
-                Icon(Icons.Filled.SkipNext, contentDescription = "Berikutnya")
-            }
-        }
-        // Garis progres tipis di dasar mini player.
-        val frac = if (MusicState.durS > 0) (MusicState.posMs / 1000.0 / MusicState.durS) else 0.0
-        Box(Modifier.fillMaxWidth().height(3.dp).background(Gabsy.Line)) {
-            Box(
-                Modifier
-                    .fillMaxWidth(frac.toFloat().coerceIn(0f, 1f))
-                    .height(3.dp)
-                    .background(MaterialTheme.colorScheme.primary),
-            )
         }
     }
 }
 
+
 @Composable
-fun MusicScreen() {
+fun MusicScreen(onExit: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var q by remember { mutableStateOf("") }
     val cur = MusicState.current
@@ -381,24 +392,25 @@ fun MusicScreen() {
         if (all.isNotEmpty()) MusicState.playTrack(all.random())
     }
 
-    // Musik kini halaman penuh: tombol back (panah) keluar ke beranda app,
-    // navbar bawah ikut turun. BackHandler di bawah nyala kalau Now Playing
-    // tertutup (didefinisikan paling akhir supaya menang).
-    BackHandler(enabled = !MusicState.nowPlayingOpen) { AppNav.tab = 0 }
+    BackHandler(enabled = true) {
+        if (MusicState.nowPlayingOpen) MusicState.nowPlayingOpen = false else onExit()
+    }
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 4.dp, end = 20.dp, top = 6.dp),
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 20.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = { AppNav.tab = 0 }) {
-                Icon(Icons.Filled.ArrowBack, contentDescription = "Kembali")
+            IconButton(onClick = onExit) {
+                Icon(
+                    Icons.Filled.ArrowBack, contentDescription = "Kembali",
+                    modifier = Modifier.size(26.dp),
+                )
             }
             Text(
                 if (tab == 1) "Cari lagu" else "Musik",
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 24.sp,
+                fontWeight = FontWeight.ExtraBold, fontSize = 24.sp,
                 modifier = Modifier.weight(1f).padding(start = 2.dp),
             )
             IconButton(onClick = { MusicState.tab = if (tab == 1) 0 else 1 }) {
@@ -421,6 +433,8 @@ fun MusicScreen() {
                 Text("Acak", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+        // Pemutar YouTube sudah di-host di KilauApp (di atas semua tab),
+        // jadi tidak dibuat ulang di sini lagi.
         MusicState.msg?.let {
             Text(
                 it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
@@ -433,29 +447,26 @@ fun MusicScreen() {
         }
     }
 
-    // Mini player menempel di bawah — navbar bawah sudah ikut turun
-    // di halaman Musik, jadi tidak perlu diangkat.
+    // Mini player menempel di bawah, di atas konten.
     Column(
         Modifier
             .align(Alignment.BottomCenter)
             .navigationBarsPadding()
-            .padding(
-                start = 12.dp,
-                end = 12.dp,
-                top = 8.dp,
-                bottom = 8.dp,
-            ),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         MiniPlayer()
     }
 
     AnimatedVisibility(
         visible = MusicState.nowPlayingOpen,
-        enter = slideInVertically { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
+        enter = slideInVertically(
+            animationSpec = tween(300, easing = FastOutSlowInEasing),
+        ) { it } + fadeIn(tween(220)),
+        exit = slideOutVertically(
+            animationSpec = tween(260, easing = FastOutSlowInEasing),
+        ) { it } + fadeOut(tween(180)),
     ) {
         NowPlayingScreen()
     }
-    BackHandler(enabled = MusicState.nowPlayingOpen) { MusicState.nowPlayingOpen = false }
     }
 }

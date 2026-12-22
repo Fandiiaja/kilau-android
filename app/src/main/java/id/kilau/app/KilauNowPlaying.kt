@@ -20,7 +20,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
@@ -165,7 +165,10 @@ fun NowPlayingScreen() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = { MusicState.nowPlayingOpen = false }) {
-                    Icon(Icons.Filled.ArrowBack, contentDescription = "Kembali", tint = Color.White)
+                    Icon(
+                        Icons.Filled.KeyboardArrowDown, contentDescription = "Tutup",
+                        tint = Color.White, modifier = Modifier.size(30.dp),
+                    )
                 }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Sedang diputar", color = Color.White.copy(alpha = .7f), fontSize = 12.sp)
