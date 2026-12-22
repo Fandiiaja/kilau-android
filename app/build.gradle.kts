@@ -28,8 +28,8 @@ android {
         applicationId = "id.kilau.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = maxOf(buildNo, 1)
-        versionName = "0.1.$buildNo"
+        versionCode = maxOf(buildNo, 1) + 20
+        versionName = "0.2.$buildNo"
         buildConfigField("int", "BUILD_NUMBER", buildNo.toString())
         buildConfigField("String", "YT_KEY", "\"$ytKey\"")
     }
