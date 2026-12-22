@@ -1,6 +1,8 @@
 package id.kilau.app
 
 import androidx.compose.foundation.Image
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Search
@@ -200,30 +202,6 @@ private fun ShelfSection(s: Shelf) {
 }
 
 @Composable
-private fun MusicTabs(sel: Int, onSel: (Int) -> Unit) {
-    val names = listOf("Beranda", "Cari")
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        names.forEachIndexed { i, n ->
-            val on = i == sel
-            val shape = RoundedCornerShape(50)
-            Box(
-                Modifier
-                    .clip(shape)
-                    .background(if (on) Gabsy.Ink else Color.Transparent)
-                    .border(1.dp, if (on) Gabsy.Ink else Gabsy.Line, shape)
-                    .clickable { onSel(i) }
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-            ) {
-                Text(n, color = if (on) Gabsy.Bg else Gabsy.Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            }
-        }
-    }
-}
-
-@Composable
 private fun Credit() {
     Text(
         "Lagu dari YouTube. Lirik dari LRCLIB dan Better Lyrics.", fontSize = 11.sp, color = Gabsy.Mute,
@@ -241,7 +219,7 @@ private fun HomeTab(modifier: Modifier) {
         }
     } else if (shelves.isEmpty()) {
         Text(
-            "Rak lagu belum termuat. Buka tab Cari untuk mencari lagu.",
+            "Rak lagu belum termuat. Ketuk ikon kaca pembesar untuk mencari lagu.",
             color = Gabsy.Mute, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(top = 32.dp),
         )
@@ -403,22 +381,37 @@ fun MusicScreen() {
         if (all.isNotEmpty()) MusicState.playTrack(all.random())
     }
 
-    BackHandler(enabled = MusicState.nowPlayingOpen) { MusicState.nowPlayingOpen = false }
+    // Musik kini halaman penuh: tombol back (panah) keluar ke beranda app,
+    // navbar bawah ikut turun. BackHandler di bawah nyala kalau Now Playing
+    // tertutup (didefinisikan paling akhir supaya menang).
+    BackHandler(enabled = !MusicState.nowPlayingOpen) { AppNav.tab = 0 }
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp),
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 20.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            IconButton(onClick = { AppNav.tab = 0 }) {
+                Icon(Icons.Filled.ArrowBack, contentDescription = "Kembali")
+            }
             Text(
-                "Musik", fontWeight = FontWeight.ExtraBold, fontSize = 26.sp,
-                modifier = Modifier.weight(1f),
+                if (tab == 1) "Cari lagu" else "Musik",
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 24.sp,
+                modifier = Modifier.weight(1f).padding(start = 2.dp),
             )
+            IconButton(onClick = { MusicState.tab = if (tab == 1) 0 else 1 }) {
+                Icon(
+                    if (tab == 1) Icons.Filled.Close else Icons.Filled.Search,
+                    contentDescription = if (tab == 1) "Tutup cari" else "Cari lagu",
+                )
+            }
             Row(
                 Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(Gabsy.Panel)
+                    .background(Color.White.copy(alpha = .07f))
+                    .border(1.dp, Color.White.copy(alpha = .10f), RoundedCornerShape(50))
                     .clickable { acak() }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -428,7 +421,6 @@ fun MusicScreen() {
                 Text("Acak", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        MusicTabs(tab) { MusicState.tab = it }
         MusicState.msg?.let {
             Text(
                 it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
@@ -441,9 +433,8 @@ fun MusicScreen() {
         }
     }
 
-    // Mini player menempel di bawah. Kalau navbar bawah sedang tampil,
-    // angkat 92.dp supaya tidak tertutup navbar (pola yang sama dengan
-    // StoriesStrip di beranda).
+    // Mini player menempel di bawah — navbar bawah sudah ikut turun
+    // di halaman Musik, jadi tidak perlu diangkat.
     Column(
         Modifier
             .align(Alignment.BottomCenter)
@@ -452,7 +443,7 @@ fun MusicScreen() {
                 start = 12.dp,
                 end = 12.dp,
                 top = 8.dp,
-                bottom = if (!imeShown() && !MusicState.nowPlayingOpen) 92.dp else 8.dp,
+                bottom = 8.dp,
             ),
     ) {
         MiniPlayer()
@@ -465,5 +456,6 @@ fun MusicScreen() {
     ) {
         NowPlayingScreen()
     }
+    BackHandler(enabled = MusicState.nowPlayingOpen) { MusicState.nowPlayingOpen = false }
     }
 }

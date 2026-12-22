@@ -529,6 +529,35 @@ object MusicState {
     @Volatile var direct = false
     private var mp: MediaPlayer? = null
     private var pollJob: Job? = null
+    private var watchJob: Job? = null
+
+    // Penjaga macet: kalau posisi tidak maju ~12 detik saat "memutar"
+    // atau buffering, pindah mesin (langsung ↔ WebView) sekali otomatis.
+    private fun startWatchdog() {
+        watchJob?.cancel()
+        var lastPos = -1L
+        var stuck = 0
+        watchJob = scope.launch {
+            while (isActive) {
+                delay(1000)
+                val t = current ?: continue
+                if (pState == 1 || pState == 3) {
+                    if (posMs == lastPos) stuck++ else { stuck = 0; lastPos = posMs }
+                    if (stuck >= 12) {
+                        stuck = 0
+                        if (direct) {
+                            stopDirect()
+                            webLoad(safeId(t.id))
+                        } else {
+                            js("gpLoad('${safeId(t.id)}')")
+                        }
+                    }
+                } else {
+                    stuck = 0
+                }
+            }
+        }
+    }
 
     private fun js(code: String) {
         val w = web ?: return
@@ -629,6 +658,7 @@ object MusicState {
         durS = 0.0
         LyricsState.reset()
         load(list[i].id)
+        startWatchdog()
     }
 
     // Putar satu lagu lalu otomatis lanjut ke lagu bervibe sama (radio).
@@ -643,6 +673,7 @@ object MusicState {
         radioSeeds.clear()
         LyricsState.reset()
         load(t.id)
+        startWatchdog()
         scope.launch { extendRadio(t) }
     }
 
@@ -973,7 +1004,9 @@ fun PlayerBox(modifier: Modifier) {
             webChromeClient = WebChromeClient()
             webViewClient = WebViewClient()
             addJavascriptInterface(PlayerBridge(), "Android")
-            loadDataWithBaseURL("https://id.kilau.app", PLAYER_HTML, "text/html", "UTF-8", null)
+            // Base URL asli YouTube: origin bawa embed sebelumnya (domain
+            // palsu) bisa bikin stream dipotong YouTube setelah beberapa detik.
+            loadDataWithBaseURL("https://www.youtube.com", PLAYER_HTML, "text/html", "UTF-8", null)
         }
     }
     DisposableEffect(web) {

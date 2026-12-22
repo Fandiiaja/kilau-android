@@ -32,6 +32,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -126,15 +127,16 @@ fun NowPlayingScreen() {
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(tint, Color(0xFF0B0B0B), Color(0xFF0B0B0B)))),
     ) {
-        // Latar glassy: cover HD diblur berat + lapisan gelap di atasnya.
-        if (thumb != null && Build.VERSION.SDK_INT >= 31) {
+        // Latar glassy: cover HD diblur berat (Android 12+; di bawahnya
+        // ditampilkan diredupkan tanpa blur) + lapisan gelap.
+        if (thumb != null) {
             Image(
                 bitmap = thumb,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .matchParentSize()
-                    .blur(64.dp),
+                    .let { m -> if (Build.VERSION.SDK_INT >= 31) m.blur(64.dp) else m.alpha(.22f) },
             )
             Box(
                 Modifier
