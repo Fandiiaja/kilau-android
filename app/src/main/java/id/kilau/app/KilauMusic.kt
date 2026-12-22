@@ -3,8 +3,10 @@ package id.kilau.app
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.text.Html
 import android.view.ViewGroup
@@ -15,6 +17,7 @@ import android.webkit.WebViewClient
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -526,6 +529,7 @@ object MusicState {
     // error terakhir — tampil kecil di bawah header halaman Musik.
     var diag by mutableStateOf<String?>(null)
     private var webErrors = 0
+    private var am: AudioManager? = null
     private var radioOrder: List<Track> = emptyList()
     private val radioSeeds = HashSet<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -566,6 +570,21 @@ object MusicState {
     private fun js(code: String) {
         val w = web ?: return
         w.post { w.evaluateJavascript(code, null) }
+    }
+
+    fun initAudio(ctx: Context) {
+        if (am == null) am = ctx.getSystemService(AudioManager::class.java)
+    }
+
+    // Pegang audio focus saat lagu diputar: (1) etika app musik, (2) ROM
+    // seperti MIUI hanya mengizinkan audio bertahan di background untuk
+    // app yang memegang fokus audio.
+    private fun focus() {
+        val a = am ?: return
+        runCatching {
+            @Suppress("DEPRECATION")
+            a.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+        }
     }
 
     fun load(id: String) {
@@ -666,6 +685,7 @@ object MusicState {
         current = list[i]
         MusicHistory.record(list[i])
         webErrors = 0
+        focus()
         posMs = 0L
         durS = 0.0
         LyricsState.reset()
@@ -680,6 +700,7 @@ object MusicState {
         current = t
         MusicHistory.record(t)
         webErrors = 0
+        focus()
         posMs = 0L
         durS = 0.0
         radioOrder = emptyList()
@@ -982,12 +1003,30 @@ setInterval(function(){if(ready&&pl&&pl.getCurrentTime){cb('onTime',[pl.getCurre
 </body></html>
 """.trimIndent()
 
-private val thumbCache = HashMap<String, ImageBitmap>()
+val thumbCache = HashMap<String, ImageBitmap>()
 
-// Cover HD: coba maxresdefault dulu, jatuh ke hqdefault kalau tidak ada.
+// Cover untuk notifikasi: pakai thumbnail yang sudah ada di cache app
+// (terunduh oleh daftar lagu) supaya berganti seketika saat ganti lagu,
+// tanpa menunggu unduhan baru di jaringan lambat.
+fun cachedArt(t: Track): Bitmap? {
+    for (u in listOf(
+        "https://i.ytimg.com/vi/${t.id}/mqdefault.jpg",
+        "https://i.ytimg.com/vi/${t.id}/hqdefault.jpg",
+        "https://i.ytimg.com/vi/${t.id}/maxresdefault.jpg",
+    )) {
+        val b = runCatching { thumbCache[u]?.asAndroidBitmap() }.getOrNull()
+        if (b != null) return b
+    }
+    return null
+}
+
+// Cover HD: tampilkan versi cache SEKARANG, lalu tingkatkan ke HD
+// (maxresdefault, jatuh ke hqdefault) diam-diam di belakang.
 @Composable
 fun rememberHdThumb(id: String): ImageBitmap? {
-    val bmp by produceState<ImageBitmap?>(null, id) {
+    val fast = thumbCache["https://i.ytimg.com/vi/$id/mqdefault.jpg"]
+        ?: thumbCache["https://i.ytimg.com/vi/$id/hqdefault.jpg"]
+    val bmp by produceState<ImageBitmap?>(fast, id) {
         if (id.isBlank()) return@produceState
         value = withContext(Dispatchers.IO) {
             for (u in listOf(
