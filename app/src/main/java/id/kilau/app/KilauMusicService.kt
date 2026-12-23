@@ -13,6 +13,7 @@ import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -45,11 +46,13 @@ class KilauMusicService : Service() {
     private lateinit var session: MediaSession
     private val handler = Handler(Looper.getMainLooper())
     private var endedTicks = 0
+    private var lastTrackId: String? = null
     private var lastPos = -1L
     private var stuckTicks = 0
     private var wl: PowerManager.WakeLock? = null
-    private var artId: String? = null
-    private var art: Bitmap? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    @Volatile private var artId: String? = null
+    @Volatile private var art: Bitmap? = null
 
     private val tick = object : Runnable {
         override fun run() {
@@ -67,10 +70,11 @@ class KilauMusicService : Service() {
         session = MediaSession(this, "KilauMusic").apply {
             isActive = true
             setCallback(object : MediaSession.Callback() {
-                override fun onPlay() = MusicState.togglePlay()
-                override fun onPause() = MusicState.togglePlay()
+                override fun onPlay() = MusicState.resume()
+                override fun onPause() = MusicState.pause()
                 override fun onSkipToNext() = MusicState.next()
                 override fun onSkipToPrevious() = MusicState.prev()
+                override fun onSeekTo(pos: Long) = MusicState.seekTo(pos / 1000.0)
                 override fun onStop() = quit()
             })
             setSessionActivity(openApp())
@@ -94,8 +98,7 @@ class KilauMusicService : Service() {
 
     override fun onDestroy() {
         endedTicks = 0
-        runCatching { wl?.release() }
-        wl = null
+        releaseLocks()
         handler.removeCallbacksAndMessages(null)
         if (::session.isInitialized) {
             session.isActive = false
@@ -131,9 +134,17 @@ class KilauMusicService : Service() {
     // Cover notifikasi: pakai cache app dulu (instan saat ganti lagu),
     // lalu unduh versi hqdefault di thread belakang untuk memperjelas.
     private fun loadArt(t: Track?) {
-        if (t == null || t.id == artId) return
+        if (t == null) {
+            artId = null
+            art = null
+            return
+        }
+        if (t.id == artId) return
         artId = t.id
         art = cachedArt(t)
+        val hasHq = thumbCache.containsKey("https://i.ytimg.com/vi/${t.id}/hqdefault.jpg") ||
+            thumbCache.containsKey("https://i.ytimg.com/vi/${t.id}/maxresdefault.jpg")
+        if (hasHq && art != null) return
         Thread {
             val b = runCatching {
                 URL("https://i.ytimg.com/vi/${t.id}/hqdefault.jpg").openStream()
@@ -141,13 +152,25 @@ class KilauMusicService : Service() {
             }.getOrNull()
             if (t.id == artId && b != null) {
                 art = b
-                handler.post { if (::nm.isInitialized) nm.notify(NID, buildNotif()) }
+                handler.post {
+                    if (::nm.isInitialized && ::session.isInitialized) {
+                        updateSessionMetadata(MusicState.current)
+                        nm.notify(NID, buildNotif())
+                    }
+                }
             }
         }.start()
     }
 
-    // Tahan CPU saat lagu muter supaya perangkat agresif (MIUI dkk.)
-    // tidak membekukan proses ketika layar mati.
+    private fun releaseLocks() {
+        runCatching { wl?.release() }
+        wl = null
+        runCatching { wifiLock?.release() }
+        wifiLock = null
+    }
+
+    // Tahan CPU & Wi-Fi saat lagu muter supaya perangkat agresif (MIUI dkk.)
+    // tidak membekukan proses atau jaringan ketika layar mati.
     private fun syncWake() {
         if (playing()) {
             if (wl == null) {
@@ -156,10 +179,32 @@ class KilauMusicService : Service() {
                     .apply { setReferenceCounted(false) }
                 runCatching { wl?.acquire(4 * 60 * 60 * 1000L) }
             }
+            if (wifiLock == null) {
+                val mode = if (Build.VERSION.SDK_INT >= 29) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    @Suppress("DEPRECATION")
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                }
+                wifiLock = applicationContext.getSystemService(WifiManager::class.java)
+                    ?.createWifiLock(mode, "kilau:music_wifi")
+                    ?.apply { setReferenceCounted(false) }
+                runCatching { wifiLock?.acquire() }
+            }
         } else {
-            runCatching { wl?.release() }
-            wl = null
+            releaseLocks()
         }
+    }
+
+    private fun updateSessionMetadata(t: Track?) {
+        session.setMetadata(
+            MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, t?.title ?: "")
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, t?.channel ?: "")
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, (MusicState.durS * 1000).toLong())
+                .build()
+        )
     }
 
     private fun buildNotif(): Notification {
@@ -196,9 +241,9 @@ class KilauMusicService : Service() {
     }
 
     private fun refresh() {
-        // Pemutar WebView sudah tidak ada (activity dimatikan) -> tidak ada
+        // Pemutar sudah tidak ada (activity dimatikan) -> tidak ada
         // yang bisa diputar, tutup service.
-        if (MusicState.current == null || MusicState.web == null) {
+        if (MusicState.current == null || (!MusicState.usingDirect && MusicState.web == null)) {
             quit()
             return
         }
@@ -209,15 +254,14 @@ class KilauMusicService : Service() {
             return
         }
         val t = MusicState.current
+        if (t?.id != lastTrackId) {
+            lastTrackId = t?.id
+            stuckTicks = 0
+            lastPos = -1L
+        }
         syncWake()
-        session.setMetadata(
-            MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, t?.title ?: "")
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, t?.channel ?: "")
-                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art)
-                .putLong(MediaMetadata.METADATA_KEY_DURATION, (MusicState.durS * 1000).toLong())
-                .build()
-        )
+        loadArt(t)
+        updateSessionMetadata(t)
         // Deteksi macet: posisi tidak maju padahal "memutar" → tampilkan
         // sebagai buffering dengan speed 0 supaya posisi di notifikasi
         // tidak diekstrapolasi sistem (tidak "bohong muter").
@@ -230,7 +274,7 @@ class KilauMusicService : Service() {
                 .setActions(
                     PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
                         PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or
-                        PlaybackState.ACTION_STOP
+                        PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_STOP
                 )
                 .setState(
                     when {
@@ -246,8 +290,9 @@ class KilauMusicService : Service() {
     }
 
     private fun quit() {
-        if (playing()) MusicState.togglePlay()
+        MusicState.pause()
         endedTicks = 0
+        releaseLocks()
         nm.cancel(NID)
         stopSelf()
     }
