@@ -451,7 +451,8 @@ object MusicHistory {
 // null kalau YouTube menolak (login/poToken) — pemakai lalu jatuh ke
 // pemutar WebView seperti biasa.
 
-private fun playerStream(id: String): String? {
+// Mengembalikan URL + bitrate (bps) format terpilih, atau null.
+private fun playerStream(id: String): Pair<String, Int>? {
     val key = BuildConfig.YT_KEY
     if (key.isBlank()) return null
     val body = JSONObject()
@@ -487,20 +488,32 @@ private fun playerStream(id: String): String? {
             if (j.optJSONObject("playabilityStatus")?.optString("status") != "OK") return null
             val formats = j.optJSONObject("streamingData")
                 ?.optJSONArray("adaptiveFormats") ?: return null
-            var best: String? = null
-            var bestBr = -1
+            // Pilih bitrate tertinggi yang <=160 kbps supaya stabil di
+            // jaringan pas-pasan / layar mati; bitrate tertinggi (mis.
+            // 256 kbps) gampang buffering berulang yang terasa seperti
+            // ke-pause terus. Kalau semua di atas 160, ambil yang
+            // terendah di atasnya; format tanpa bitrate jadi cadangan.
+            var bestUnder: Pair<String, Int>? = null
+            var bestOver: Pair<String, Int>? = null
+            var fallback: Pair<String, Int>? = null
             for (i in 0 until formats.length()) {
                 val f = formats.optJSONObject(i) ?: continue
                 if (!f.optString("mimeType", "").startsWith("audio/mp4")) continue
                 val u = f.optString("url", "")
                 if (u.isBlank()) continue
                 val br = f.optInt("bitrate", 0)
-                if (br > bestBr) {
-                    bestBr = br
-                    best = u
+                when {
+                    br in 1..160_000 -> {
+                        if (br > (bestUnder?.second ?: -1)) bestUnder = u to br
+                    }
+                    br > 160_000 -> {
+                        val overBr = bestOver?.second
+                        if (overBr == null || br < overBr) bestOver = u to br
+                    }
+                    fallback == null -> fallback = u to 0
                 }
             }
-            best
+            bestUnder ?: bestOver ?: fallback
         } finally {
             c.disconnect()
         }
@@ -566,6 +579,24 @@ object MusicState {
     private var loadJob: Job? = null
     private var pollJob: Job? = null
     private var watchJob: Job? = null
+    // Bitrate stream langsung yang sedang dipakai (kbps, 0 = tidak tahu),
+    // untuk diagnostik yang bisa dilaporkan pengguna.
+    @Volatile private var streamKbps = 0
+    // Berapa kali watchdog sudah memuat ulang stream langsung yang macet
+    // untuk lagu ini; direset saat posisi maju lagi / ganti lagu.
+    private var directStuckRetries = 0
+    // Pemulihan WebView yang berhenti sendiri: dibatasi per lagu dan
+    // diberi cooldown supaya tidak loop melawan sistem.
+    private var webAutoPauseRecoveries = 0
+    private var lastWebRecoveryAt = 0L
+    private var webRecoveryJob: Job? = null
+
+    private fun directDiag(): String =
+        if (streamKbps > 0) {
+            "mesin: stream audio langsung $streamKbps kbps (build ${BuildConfig.BUILD_NUMBER})"
+        } else {
+            "mesin: stream audio langsung (build ${BuildConfig.BUILD_NUMBER})"
+        }
 
     fun shouldKeepWebAlive(): Boolean = current != null
 
@@ -603,13 +634,46 @@ object MusicState {
                     continue
                 }
                 if (pState == 1 || pState == 3) {
-                    if (posMs == lastPos) stuck++ else { stuck = 0; lastPos = posMs }
+                    if (posMs == lastPos) {
+                        stuck++
+                    } else {
+                        // Posisi maju lagi: lagu sehat, hitungan retry
+                        // stream macet boleh mulai dari nol lagi.
+                        stuck = 0
+                        lastPos = posMs
+                        directStuckRetries = 0
+                    }
                     val limit = if (usingDirect) 30 else 12
                     if (stuck >= limit) {
                         stuck = 0
                         val atSec = posMs / 1000.0
-                        if (usingDirect) {
-                            diag = "stream langsung macet — pindah ke WebView di posisi terakhir"
+                        if (usingDirect && directStuckRetries == 0) {
+                            // Percobaan pertama: muat ulang stream
+                            // langsung dengan URL segar dari posisi
+                            // terakhir. Langsung pindah ke WebView
+                            // justru rawan auto-pause (1dp/background).
+                            directStuckRetries++
+                            diag = "stream langsung macet/buffering lama — " +
+                                "muat ulang URL segar dari posisi terakhir"
+                            val gen = ++loadGen
+                            loadJob = scope.launch {
+                                val stream = withContext(Dispatchers.IO) {
+                                    runCatching { playerStream(safeId(t.id)) }.getOrNull()
+                                }
+                                if (gen != loadGen || current?.id != t.id || !wantPlay) return@launch
+                                if (stream != null) {
+                                    startDirect(t.id, stream.first, atSec, stream.second / 1000)
+                                    diag = "stream dimuat ulang — " + directDiag()
+                                } else {
+                                    diag = "muat ulang stream gagal — pindah ke WebView " +
+                                        "di posisi terakhir"
+                                    stopDirect()
+                                    webLoad(safeId(t.id), atSec)
+                                }
+                            }
+                        } else if (usingDirect) {
+                            diag = "stream langsung masih macet — pindah ke WebView " +
+                                "di posisi terakhir"
                             stopDirect()
                             webLoad(safeId(t.id), atSec)
                         } else {
@@ -619,12 +683,16 @@ object MusicState {
                             diag = "WebView macet — coba stream langsung"
                             val gen = ++loadGen
                             loadJob = scope.launch {
-                                val url = withContext(Dispatchers.IO) {
+                                val stream = withContext(Dispatchers.IO) {
                                     runCatching { playerStream(safeId(t.id)) }.getOrNull()
                                 }
                                 if (gen != loadGen || current?.id != t.id || !wantPlay) return@launch
-                                if (url != null) startDirect(t.id, url, atSec)
-                                else webLoad(safeId(t.id), atSec)
+                                if (stream != null) {
+                                    startDirect(t.id, stream.first, atSec, stream.second / 1000)
+                                    diag = "WebView macet — pindah ke " + directDiag()
+                                } else {
+                                    webLoad(safeId(t.id), atSec)
+                                }
                             }
                         }
                     }
@@ -664,15 +732,31 @@ object MusicState {
                 if (wantPlay) {
                     resumeOnFocus = true
                     pauseNow()
+                    diag = "jeda sementara: audio focus diambil aplikasi lain/" +
+                        "panggilan — akan lanjut otomatis"
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                // Suara singkat (notifikasi dll): sistem mengecilkan
+                // volume kita, lagu TIDAK dijeda total. Jangan sentuh
+                // wantPlay/resumeOnFocus di sini.
+                if (wantPlay) {
+                    diag = "volume dikecilkan sementara oleh sistem " +
+                        "(notifikasi/aplikasi lain), lagu tetap jalan"
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS -> {
                 resumeOnFocus = false
-                if (wantPlay) pauseNow()
+                if (wantPlay) {
+                    pauseNow()
+                    diag = "jeda: audio focus hilang, aplikasi lain mengambil " +
+                        "alih — tekan play untuk lanjut"
+                }
             }
             AudioManager.AUDIOFOCUS_GAIN -> {
                 if (resumeOnFocus) {
                     resumeOnFocus = false
+                    diag = "audio focus kembali — melanjutkan lagu"
                     resume()
                 }
             }
@@ -696,7 +780,13 @@ object MusicState {
                 .setOnAudioFocusChangeListener(focusListener, mainHandler)
                 .build()
                 .also { focusReq = it }
-            a.requestAudioFocus(req)
+            // Hasil permintaan dicatat di diag saja, pemutaran tidak
+            // diblokir: sebagian OEM mengembalikan gagal semu padahal
+            // audio tetap bisa bunyi.
+            if (a.requestAudioFocus(req) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                diag = "permintaan audio focus ditolak sistem — lagu tetap " +
+                    "dicoba putar, tapi bisa dijeda aplikasi lain"
+            }
         }
     }
 
@@ -710,12 +800,12 @@ object MusicState {
         // Mesin utama: stream audio langsung. Kalau YouTube menolak
         // (login/poToken), jatuh otomatis ke pemutar WebView iframe.
         loadJob = scope.launch {
-            val url = withContext(Dispatchers.IO) { runCatching { playerStream(s) }.getOrNull() }
+            val stream = withContext(Dispatchers.IO) { runCatching { playerStream(s) }.getOrNull() }
             if (gen != loadGen || current?.id != id) return@launch
             val atSec = pendingSeekSec ?: 0.0
-            if (url != null) {
-                diag = "mesin: stream audio langsung (build ${BuildConfig.BUILD_NUMBER})"
-                startDirect(id, url, atSec)
+            if (stream != null) {
+                startDirect(id, stream.first, atSec, stream.second / 1000)
+                diag = directDiag()
             } else {
                 // Bedakan API key kosong vs benar-benar ditolak: kalau
                 // key kosong, mesin SELALU WebView dan musik di
@@ -763,9 +853,10 @@ object MusicState {
         }
     }
 
-    private fun startDirect(id: String, url: String, startSec: Double = 0.0) {
+    private fun startDirect(id: String, url: String, startSec: Double = 0.0, kbps: Int = 0) {
         stopDirect()
         usingDirect = true
+        streamKbps = kbps
         pendingSeekSec = if (startSec > 0) startSec else null
         // Diamkan WebView supaya tidak dobel bunyi.
         js("gpPause()")
@@ -789,11 +880,19 @@ object MusicState {
             if (mp !== mm) return@setOnInfoListener false
             when (what) {
                 // Buffering hanya ditampilkan kalau memang ingin bunyi;
-                // kalau pengguna sudah jeda, status tetap jeda.
-                MediaPlayer.MEDIA_INFO_BUFFERING_START -> if (wantPlay) pState = 3
+                // kalau pengguna sudah jeda, status tetap jeda. Alasannya
+                // ditulis ke diag supaya "ke-pause" yang sebenarnya
+                // buffering tidak terlihat seperti pause misterius.
+                MediaPlayer.MEDIA_INFO_BUFFERING_START -> if (wantPlay) {
+                    pState = 3
+                    diag = "buffering stream langsung" +
+                        (if (streamKbps > 0) " $streamKbps kbps" else "") +
+                        " — jaringan lambat/stream macet, menunggu…"
+                }
                 MediaPlayer.MEDIA_INFO_BUFFERING_END -> if (mm.isPlaying) {
                     pState = 1
                     posAt = System.currentTimeMillis()
+                    if (diag?.startsWith("buffering") == true) diag = directDiag()
                 }
             }
             false
@@ -832,6 +931,7 @@ object MusicState {
                             posMs = cur.currentPosition.toLong()
                             posAt = System.currentTimeMillis()
                             pState = 1
+                            if (diag?.startsWith("buffering") == true) diag = directDiag()
                         } else if (wantPlay && pState != 2) {
                             pState = 3
                         }
@@ -872,6 +972,9 @@ object MusicState {
         current = list[i]
         MusicHistory.record(list[i])
         webErrors = 0
+        directStuckRetries = 0
+        webAutoPauseRecoveries = 0
+        webRecoveryJob?.cancel()
         resumeOnFocus = false
         wantPlay = true
         focus()
@@ -893,6 +996,9 @@ object MusicState {
         current = t
         MusicHistory.record(t)
         webErrors = 0
+        directStuckRetries = 0
+        webAutoPauseRecoveries = 0
+        webRecoveryJob?.cancel()
         resumeOnFocus = false
         wantPlay = true
         focus()
@@ -1012,16 +1118,31 @@ object MusicState {
         pState = 2
     }
 
-    fun pause() {
+    // reason diisi untuk pause yang bukan dari tombol di layar
+    // (MediaSession sistem/headset, service ditutup) supaya pengguna
+    // bisa melihat kenapa lagu berhenti.
+    fun pause(reason: String? = null) {
         resumeOnFocus = false
         pauseNow()
+        if (reason != null) diag = reason
     }
 
     fun resume() {
-        if (current == null) return
+        val t = current ?: return
         wantPlay = true
+        // Play manual = niat baru pengguna; batas pemulihan otomatis
+        // WebView boleh mulai dari nol lagi.
+        webAutoPauseRecoveries = 0
         focus()
         startService()
+        if (!usingDirect && loadJob?.isActive != true && (pState == 0 || pState == -1)) {
+            // Lagu sudah berakhir / mesin belum pernah dimuat: gpPlay()
+            // saja tidak akan membunyikan apa-apa, muat ulang dari awal.
+            diag = "memuat ulang lagu dari awal"
+            posMs = 0L
+            load(t.id)
+            return
+        }
         if (usingDirect) {
             val m = mp
             if (direct && m != null) {
@@ -1091,10 +1212,11 @@ object MusicState {
             val gen = ++loadGen
             loadJob = scope.launch {
                 val s = safeId(t.id)
-                val url = withContext(Dispatchers.IO) { runCatching { playerStream(s) }.getOrNull() }
+                val stream = withContext(Dispatchers.IO) { runCatching { playerStream(s) }.getOrNull() }
                 if (gen != loadGen || current?.id != t.id) return@launch
-                if (url != null) {
-                    startDirect(t.id, url, atSec)
+                if (stream != null) {
+                    startDirect(t.id, stream.first, atSec, stream.second / 1000)
+                    diag = "embed error — pindah ke " + directDiag()
                 } else if (wantPlay) {
                     msg = "Video ini tidak bisa diputar di aplikasi. Lanjut ke lagu berikutnya."
                     next()
@@ -1103,6 +1225,75 @@ object MusicState {
         } else if (wantPlay) {
             msg = "Video ini tidak bisa diputar di aplikasi. Lanjut ke lagu berikutnya."
             next()
+        }
+    }
+
+    // Status dari pemutar WebView. State 2 (paused) padahal wantPlay
+    // masih true berarti pause BUKAN dari pengguna: pause tombol dan
+    // pause audio-focus sama-sama menyetel wantPlay=false lebih dulu
+    // lewat pauseNow(). Itu auto-pause WebView/sistem, coba pulihkan.
+    fun onWebState(state: Int) {
+        if (usingDirect) return
+        if (state == 1 || state == 2 || state == 3 || state == 0) {
+            pState = state
+        }
+        if (state == 0) {
+            if (wantPlay) next()
+            return
+        }
+        if (state == 2 && wantPlay) onWebAutoPaused()
+    }
+
+    // WebView berhenti sendiri padahal pengguna ingin memutar. Tunggu
+    // sebentar (mungkin hanya transisi), lalu utamakan pindah ke stream
+    // langsung dari posisi terakhir; fallback gpPlay(). Dibatasi 3x per
+    // lagu dengan cooldown 20 dtk antar pemulihan agar tidak loop
+    // melawan sistem; play manual / ganti lagu mereset batasnya.
+    fun onWebAutoPaused() {
+        val t = current ?: return
+        if (!wantPlay || usingDirect || loadJob?.isActive == true) return
+        if (webRecoveryJob?.isActive == true) return
+        if (webAutoPauseRecoveries >= 3) {
+            diag = "WebView berhenti sendiri berulang kali — pemulihan " +
+                "otomatis berhenti, tekan play untuk coba lagi"
+            return
+        }
+        val trackId = t.id
+        val gen = loadGen
+        diag = "WebView berhenti sendiri padahal ingin memutar — " +
+            "mencoba pulih otomatis"
+        webRecoveryJob = scope.launch {
+            val sejakTerakhir = System.currentTimeMillis() - lastWebRecoveryAt
+            delay(maxOf(1_800L, 20_000L - sejakTerakhir))
+            if (!wantPlay || usingDirect || current?.id != trackId ||
+                gen != loadGen || pState != 2 || loadJob?.isActive == true
+            ) {
+                return@launch
+            }
+            if (webAutoPauseRecoveries >= 3) {
+                diag = "WebView berhenti sendiri berulang kali — pemulihan " +
+                    "otomatis berhenti, tekan play untuk coba lagi"
+                return@launch
+            }
+            webAutoPauseRecoveries++
+            lastWebRecoveryAt = System.currentTimeMillis()
+            val atSec = posMs / 1000.0
+            diag = "memulihkan lagu yang dijeda WebView — coba stream " +
+                "langsung dari posisi terakhir " +
+                "(percobaan $webAutoPauseRecoveries/3)"
+            val stream = withContext(Dispatchers.IO) {
+                runCatching { playerStream(safeId(trackId)) }.getOrNull()
+            }
+            if (!wantPlay || current?.id != trackId || gen != loadGen) return@launch
+            if (stream != null) {
+                startDirect(trackId, stream.first, atSec, stream.second / 1000)
+                diag = "pulih dari jeda WebView — " + directDiag()
+            } else {
+                diag = "stream langsung tidak tersedia — memutar lagi WebView"
+                wakeWeb()
+                js("gpPlay()")
+                pState = 3
+            }
         }
     }
 
@@ -1139,6 +1330,10 @@ object MusicState {
         loadJob = null
         watchJob?.cancel()
         watchJob = null
+        webRecoveryJob?.cancel()
+        webRecoveryJob = null
+        directStuckRetries = 0
+        webAutoPauseRecoveries = 0
         stopDirect()
         js("gpPause()")
         pending = null
@@ -1266,13 +1461,7 @@ class PlayerBridge {
     @JavascriptInterface
     fun onState(s: Double) {
         val state = s.toInt()
-        MusicState.postMain {
-            if (MusicState.usingDirect) return@postMain
-            if (state == 1 || state == 2 || state == 3 || state == 0) {
-                MusicState.pState = state
-            }
-            if (state == 0) MusicState.next()
-        }
+        MusicState.postMain { MusicState.onWebState(state) }
     }
 
     @JavascriptInterface
@@ -1281,10 +1470,16 @@ class PlayerBridge {
         MusicState.postMain {
             if (MusicState.usingDirect) return@postMain
             if (state == 1 || state == 2 || state == 3) {
+                val sebelumnya = MusicState.pState
                 MusicState.posMs = (t * 1000).toLong()
                 MusicState.posAt = System.currentTimeMillis()
                 MusicState.durS = d
                 MusicState.pState = state
+                // Cadangan bila onStateChange terlewat: transisi ke
+                // paused padahal ingin memutar = auto-pause WebView.
+                if (state == 2 && sebelumnya != 2 && MusicState.wantPlay) {
+                    MusicState.onWebAutoPaused()
+                }
             }
         }
     }

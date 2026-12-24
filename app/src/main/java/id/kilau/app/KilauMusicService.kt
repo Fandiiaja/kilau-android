@@ -73,7 +73,8 @@ class KilauMusicService : Service() {
             isActive = true
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() = MusicState.resume()
-                override fun onPause() = MusicState.pause()
+                override fun onPause() =
+                    MusicState.pause("jeda dari sistem/headset/notifikasi (MediaSession)")
                 override fun onSkipToNext() = MusicState.next()
                 override fun onSkipToPrevious() = MusicState.prev()
                 override fun onSeekTo(pos: Long) = MusicState.seekTo(pos / 1000.0)
@@ -188,7 +189,10 @@ class KilauMusicService : Service() {
     // Tahan CPU & Wi-Fi saat lagu muter supaya perangkat agresif (MIUI dkk.)
     // tidak membekukan proses atau jaringan ketika layar mati.
     private fun syncWake() {
-        if (playing()) {
+        // wantPlay ikut dihitung: saat WebView auto-pause sesaat dan
+        // pemulihan otomatis sedang menunggu, wake/wifi lock jangan
+        // dilepas dulu — XOS bisa membekukan proses di celah itu.
+        if (playing() || MusicState.wantPlay) {
             if (wl == null) {
                 wl = getSystemService(PowerManager::class.java)
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kilau:music")
@@ -313,7 +317,7 @@ class KilauMusicService : Service() {
     }
 
     private fun quit() {
-        MusicState.pause()
+        MusicState.pause("pemutar dihentikan (service ditutup)")
         endedTicks = 0
         releaseLocks()
         nm.cancel(NID)

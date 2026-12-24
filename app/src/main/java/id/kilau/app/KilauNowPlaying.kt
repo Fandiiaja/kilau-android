@@ -107,7 +107,12 @@ fun NowPlayingScreen() {
     val posMs = estimatePosMs(nowMs, withOffset = false)
     val lyricPos = estimatePosMs(nowMs, withOffset = true)
     val durMs = (MusicState.durS * 1000).toLong()
-    val isPlaying = MusicState.pState == 1
+    // Ikon mengikuti niat memutar: buffering (3) tampil Pause, sama
+    // seperti togglePlay() yang menjeda pada pState 1/3 dan ikon
+    // notifikasi. Dulu buffering tampil Play, jadi pengguna yang
+    // menekan "Play" saat lagu belum bunyi justru menjedanya, lalu
+    // resume ke buffering lagi — pause berulang tanpa sebab jelas.
+    val isPlaying = MusicState.pState == 1 || MusicState.pState == 3
 
     var showLyrics by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
@@ -319,6 +324,21 @@ fun NowPlayingScreen() {
                 IconButton(onClick = { MusicState.next() }) {
                     Icon(Icons.Filled.SkipNext, contentDescription = "Berikutnya", tint = Color.White, modifier = Modifier.size(36.dp))
                 }
+            }
+
+            // Diagnostik mesin/alasan jeda otomatis, supaya pengguna
+            // bisa melihat (dan melaporkan) kenapa lagu berhenti —
+            // dulu hanya tampil di header halaman Musik.
+            MusicState.diag?.let {
+                Text(
+                    it,
+                    color = Color.White.copy(alpha = .55f),
+                    fontSize = 11.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                )
             }
 
             Spacer(Modifier.height(14.dp))
