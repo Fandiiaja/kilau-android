@@ -56,9 +56,10 @@ private const val IT_UA =
 private fun httpGet(u: String, ua: String = "gabsy-app"): String {
     val c = URL(u).openConnection() as HttpURLConnection
     try {
-        c.connectTimeout = 8000
-        c.readTimeout = 8000
+        c.connectTimeout = 6000
+        c.readTimeout = 6000
         c.setRequestProperty("User-Agent", ua)
+        c.setRequestProperty("Accept", "application/json")
         val stream = if (c.responseCode in 200..299) c.inputStream else c.errorStream
         return stream?.bufferedReader()?.use { it.readText() } ?: ""
     } finally {
@@ -274,71 +275,308 @@ private fun cleanForSearch(t: String): String {
     return s.replace(Regex("\\s+"), " ").trim()
 }
 
-// ---------- Lirik (Better Lyrics / Kugou, cadangan) ----------
+// ---------- Lirik (LRCLIB + Better Lyrics/Kugou cadangan) ----------
+//
+// Kecocokan lirik TIDAK boleh hanya berdasarkan durasi: dulu kandidat
+// LRCLIB dipilih dari selisih durasi terdekat saja, jadi lagu lain yang
+// durasinya mirip bisa tampil liriknya. Sekarang judul + artis wajib
+// mirip, versi lagu (live/akustik/remix/cover/dll) harus sama, dan
+// lirik tersinkron hanya dipakai bila durasi cukup dekat. Kalau tidak
+// yakin, lebih baik tampil lirik polos tanpa sinkron atau tidak sama
+// sekali daripada lirik lagu lain yang berjalan mengikuti suara.
+
+private val versionMarkers = listOf(
+    "live", "acoustic", "akustik", "remix", "cover", "karaoke",
+    "instrumental", "sped", "slowed", "nightcore", "demo", "reprise",
+)
+
+private fun lyricTokens(s: String): Set<String> = s.lowercase()
+    .replace(Regex("[^a-z0-9 ]"), " ")
+    .split(Regex("\\s+"))
+    .filter { it.isNotBlank() }
+    .toSet()
+
+private fun tokenSimilarity(a: String, b: String): Double {
+    val ta = lyricTokens(a)
+    val tb = lyricTokens(b)
+    if (ta.isEmpty() || tb.isEmpty()) return 0.0
+    val dice = 2.0 * ta.intersect(tb).size / (ta.size + tb.size)
+    val na = ta.joinToString(" ")
+    val nb = tb.joinToString(" ")
+    val containment = if (minOf(na.length, nb.length) >= 4 && (na.contains(nb) || nb.contains(na))) {
+        0.92
+    } else {
+        0.0
+    }
+    return maxOf(dice, containment)
+}
+
+private fun cleanArtist(raw: String): String = cleanForSearch(
+    raw.replace(
+        Regex("(?i)\\s*-\\s*topic|vevo|official|records?|recordings|entertainment"),
+        " ",
+    ),
+)
+
+// Judul YouTube sering berbentuk "Artis - Judul (Official Video)".
+// Pisahkan supaya perbandingan judul/artis ke LRCLIB akurat.
+private fun parsedTitleArtist(t: Track): Pair<String, String> {
+    val channelArtist = cleanArtist(t.channel)
+    val parts = t.title.split(Regex("\\s[-\\u2013\\u2014]\\s"), limit = 2)
+    return if (parts.size == 2 && lyricTokens(parts[0]).size in 1..6) {
+        val parsedArtist = cleanArtist(parts[0])
+        val parsedTitle = cleanForSearch(parts[1])
+        if (parsedTitle.isNotBlank()) {
+            parsedTitle to listOf(parsedArtist, channelArtist)
+                .filter { it.isNotBlank() }
+                .distinct()
+                .joinToString(" ")
+        } else {
+            cleanForSearch(t.title) to channelArtist
+        }
+    } else {
+        cleanForSearch(t.title) to channelArtist
+    }
+}
+
+private fun syncedLooksValid(lines: List<LyricLine>, durS: Double): Boolean {
+    if (lines.size < 4) return false
+    if (durS <= 0) return true
+    val lastMs = lines.maxOfOrNull { it.timeMs } ?: return false
+    // Baris terakhir tidak boleh jauh melewati akhir lagu.
+    return lastMs <= ((durS + 20.0) * 1000).toLong()
+}
 
 private fun lookupBetterLyricsKugou(t: Track, durS: Double): Triple<List<LyricLine>, String, String>? {
-    val title = cleanForSearch(t.title)
-    if (title.isEmpty()) return null
-    val artist = cleanForSearch(t.channel.replace(Regex("(?i)\\s*-\\s*topic|vevo|official"), " "))
-        .ifEmpty { title }
+    val (title, artist) = parsedTitleArtist(t)
+    // Tanpa judul + artis + durasi yang jelas, Kugou rawan mengembalikan
+    // lirik lagu lain; lebih baik tidak menampilkan apa-apa.
+    if (title.isBlank() || artist.isBlank() || durS <= 0) return null
     val url = "https://api.betterlyrics.org/kugou/getLyrics?s=" +
         URLEncoder.encode(title, "UTF-8") +
         "&a=" + URLEncoder.encode(artist, "UTF-8") +
-        (if (durS > 0) "&d=" + Math.round(durS) else "")
+        "&d=" + Math.round(durS)
     val body = httpGet(url, "Gabsy/1.0 (github.com/Fandiiaja/kilau-android)")
     val lrc = JSONObject(body).str("lyrics")
     val synced = parseLrc(lrc)
-    if (synced.isEmpty()) return null
+    if (!syncedLooksValid(synced, durS)) return null
     return Triple(synced, synced.joinToString("\n") { it.text }, "Sumber lirik: Better Lyrics (Kugou)")
 }
 
-// Coba LRCLIB dulu. Kalau tidak ada lirik tersinkron, coba sumber cadangan.
+private class LyricCandidate(
+    val json: JSONObject,
+    val titleSim: Double,
+    val artistSim: Double,
+    val durationDiff: Double,
+    val hasSync: Boolean,
+    val score: Double,
+)
+
+// Coba LRCLIB dulu. Kalau tidak ada lirik yang cukup yakin cocok,
+// coba sumber cadangan.
 private fun lookup(t: Track, durS: Double): Triple<List<LyricLine>, String, String> {
     val a = runCatching { lookupLrclib(t, durS) }.getOrNull()
     if (a != null && a.first.isNotEmpty()) return a
     val b = runCatching { lookupBetterLyricsKugou(t, durS) }.getOrNull()
     if (b != null) return b
+    if (a != null && a.second.isNotBlank()) return a
+    val c = runCatching { lookupLyricsOvh(t) }.getOrNull()
+    if (c != null) return c
     return a ?: Triple(emptyList(), "", "Lirik tidak ditemukan di semua sumber.")
 }
 
+// Cadangan lirik polos dari lyrics.ovh (tanpa kunci API).
+private fun lookupLyricsOvh(t: Track): Triple<List<LyricLine>, String, String>? {
+    val (title, artist) = parsedTitleArtist(t)
+    if (title.isBlank()) return null
+    val artists = listOf(artist, cleanArtist(t.channel))
+        .map { it.trim() }.filter { it.isNotBlank() }.distinct()
+    for (a in artists) {
+        val url = "https://api.lyrics.ovh/v1/" +
+            URLEncoder.encode(a, "UTF-8").replace("+", "%20") + "/" +
+            URLEncoder.encode(title, "UTF-8").replace("+", "%20")
+        val body = runCatching {
+            httpGet(url, "Gabsy/1.0 (github.com/Fandiiaja/kilau-android)")
+        }.getOrNull() ?: continue
+        val plain = runCatching { JSONObject(body).str("lyrics") }.getOrDefault("")
+            .replace("\r\n", "\n").trim()
+        if (plain.length > 80) {
+            return Triple(emptyList(), plain, "Sumber lirik: lyrics.ovh")
+        }
+    }
+    return null
+}
+
 private fun lookupLrclib(t: Track, durS: Double): Triple<List<LyricLine>, String, String> {
-    val title = cleanForSearch(t.title)
-    val chan = cleanForSearch(t.channel.replace(Regex("(?i)\\s*-\\s*topic|vevo|official"), " "))
-    val queries = listOf(title, "$title $chan").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-    var best: JSONObject? = null
-    var bestScore = Double.MAX_VALUE
-    for (q in queries) {
-        val body = httpGet(
-            "https://lrclib.net/api/search?q=" + URLEncoder.encode(q, "UTF-8"),
-            "Gabsy/1.0 (github.com/Fandiiaja/kilau-android)",
-        )
+    val (title, artist) = parsedTitleArtist(t)
+    if (title.isBlank()) return Triple(emptyList(), "", "Lirik tidak ditemukan untuk lagu ini.")
+    val fullTitle = cleanForSearch(t.title)
+    val trackMarkers = versionMarkers.filter { it in lyricTokens(t.title) }.toSet()
+
+    val urls = ArrayList<String>()
+    if (artist.isNotBlank()) {
+        urls += "https://lrclib.net/api/search?track_name=" +
+            URLEncoder.encode(title, "UTF-8") +
+            "&artist_name=" + URLEncoder.encode(artist, "UTF-8")
+    }
+    urls += "https://lrclib.net/api/search?q=" +
+        URLEncoder.encode(listOf(title, artist).filter { it.isNotBlank() }.joinToString(" "), "UTF-8")
+    if (fullTitle.isNotBlank() && fullTitle != title) {
+        urls += "https://lrclib.net/api/search?q=" + URLEncoder.encode(fullTitle, "UTF-8")
+    }
+    // Judul saja: menangkap lagu yang channel-nya label/VEVO sehingga
+    // nama artis dari channel tidak cocok dengan data LRCLIB.
+    urls += "https://lrclib.net/api/search?q=" + URLEncoder.encode(title, "UTF-8")
+
+    // Endpoint exact-match LRCLIB dulu: judul + artis (+durasi) persis.
+    if (artist.isNotBlank()) {
+        val exactUrls = ArrayList<String>()
+        if (durS > 0) {
+            exactUrls += "https://lrclib.net/api/get?track_name=" +
+                URLEncoder.encode(title, "UTF-8") +
+                "&artist_name=" + URLEncoder.encode(artist, "UTF-8") +
+                "&duration=" + Math.round(durS)
+        }
+        exactUrls += "https://lrclib.net/api/get?track_name=" +
+            URLEncoder.encode(title, "UTF-8") +
+            "&artist_name=" + URLEncoder.encode(artist, "UTF-8")
+        for (url in exactUrls) {
+            val body = runCatching {
+                httpGet(url, "Gabsy/1.0 (github.com/Fandiiaja/kilau-android)")
+            }.getOrNull() ?: continue
+            val o = runCatching { JSONObject(body) }.getOrNull() ?: continue
+            if (o.str("trackName").isBlank() || o.optBoolean("instrumental", false)) continue
+            val titleSim = maxOf(
+                tokenSimilarity(o.str("trackName"), title),
+                tokenSimilarity(o.str("trackName"), fullTitle),
+            )
+            if (titleSim < 0.60) continue
+            val synced = parseLrc(o.str("syncedLyrics"))
+            if (synced.isNotEmpty() && syncedLooksValid(synced, durS)) {
+                var plain = o.str("plainLyrics")
+                if (plain.isBlank()) plain = synced.joinToString("\n") { it.text }
+                return Triple(synced, plain, "")
+            }
+            val plain = o.str("plainLyrics")
+            if (plain.isNotBlank()) {
+                return Triple(emptyList(), plain, "Sumber lirik: LRCLIB")
+            }
+        }
+    }
+
+    val seen = HashSet<String>()
+    val candidates = ArrayList<LyricCandidate>()
+    for (url in urls.distinct()) {
+        val body = runCatching {
+            httpGet(url, "Gabsy/1.0 (github.com/Fandiiaja/kilau-android)")
+        }.getOrNull() ?: continue
         val arr = runCatching { JSONArray(body) }.getOrNull() ?: continue
-        for (i in 0 until minOf(arr.length(), 10)) {
-            val o = arr.getJSONObject(i)
+        for (i in 0 until minOf(arr.length(), 30)) {
+            val o = arr.optJSONObject(i) ?: continue
             if (o.optBoolean("instrumental", false)) continue
+            val key = o.optLong("id", 0L).toString() + "|" +
+                o.str("trackName") + "|" + o.str("artistName") + "|" + o.optDouble("duration", 0.0)
+            if (!seen.add(key)) continue
             val hasSync = o.str("syncedLyrics").isNotBlank()
             val hasPlain = o.str("plainLyrics").isNotBlank()
             if (!hasSync && !hasPlain) continue
-            val diff = if (durS > 0) Math.abs(o.optDouble("duration", 0.0) - durS) else 0.0
-            val score = diff - (if (hasSync) 2.0 else 0.0)
-            if (score < bestScore) {
-                best = o
-                bestScore = score
+
+            val candTitle = o.str("trackName")
+            val candArtist = o.str("artistName")
+            val titleSim = maxOf(
+                tokenSimilarity(candTitle, title),
+                tokenSimilarity(candTitle, fullTitle),
+            )
+            val artistSim = if (artist.isBlank()) {
+                0.0
+            } else {
+                val candTokens = lyricTokens(candArtist)
+                val subsetBonus = if (
+                    candTokens.isNotEmpty() &&
+                    (candTokens.all { it in lyricTokens(artist) } ||
+                        candTokens.all { it in lyricTokens(cleanArtist(t.channel)) })
+                ) {
+                    0.9
+                } else {
+                    0.0
+                }
+                maxOf(
+                    tokenSimilarity(candArtist, artist),
+                    tokenSimilarity(candArtist, cleanArtist(t.channel)),
+                    subsetBonus,
+                )
             }
+            // Versi lagu harus sama: lirik versi live/akustik/remix
+            // tidak boleh dipakai untuk versi studio, dan sebaliknya.
+            val candMarkers = versionMarkers.filter {
+                it in lyricTokens(candTitle)
+            }.toSet()
+            if (candMarkers != trackMarkers) continue
+
+            val candDuration = o.optDouble("duration", 0.0)
+            val diff = if (durS > 0 && candDuration > 0) Math.abs(candDuration - durS) else 999.0
+            val durationPenalty = when {
+                durS <= 0 -> 12.0
+                diff <= 2.0 -> diff
+                diff <= 5.0 -> 5.0 + diff
+                else -> 30.0 + diff
+            }
+            val score = (1.0 - titleSim) * 100.0 +
+                (1.0 - artistSim) * 35.0 +
+                durationPenalty -
+                if (hasSync) 3.0 else 0.0
+            candidates += LyricCandidate(o, titleSim, artistSim, diff, hasSync, score)
         }
-        if (best != null && bestScore <= 6.0) break
+        // Sudah ada kandidat yang sangat yakin: tidak perlu query lagi.
+        if (candidates.any {
+                it.titleSim >= 0.92 && it.artistSim >= 0.60 && it.durationDiff <= 3.0 && it.hasSync
+            }
+        ) {
+            break
+        }
     }
-    val b = best ?: return Triple(emptyList(), "", "Lirik tidak ditemukan untuk lagu ini.")
-    val diff = if (durS > 0) Math.abs(b.optDouble("duration", 0.0) - durS) else 0.0
-    val okTime = durS <= 0 || diff <= 6.0
-    val syncRaw = b.str("syncedLyrics")
-    val synced = if (okTime && syncRaw.isNotBlank()) parseLrc(syncRaw) else emptyList()
-    var plain = b.str("plainLyrics")
-    if (plain.isBlank() && syncRaw.isNotBlank()) plain = parseLrc(syncRaw).joinToString("\n") { it.text }
-    val note = if (!okTime && syncRaw.isNotBlank()) {
-        "Waktu lirik mungkin tidak cocok dengan video ini, jadi tidak disinkronkan."
-    } else ""
-    return Triple(synced, plain, note)
+
+    val ranked = candidates.sortedBy { it.score }
+    // Syarat lirik tersinkron: judul sangat mirip, artis cocok (atau
+    // judul persis sama), dan durasi dekat supaya timing mengikuti suara.
+    val syncedBest = ranked.firstOrNull {
+        it.hasSync &&
+            it.titleSim >= 0.65 &&
+            (it.artistSim >= 0.35 || it.titleSim >= 0.90) &&
+            (durS <= 0 || it.durationDiff <= 5.0 ||
+                (it.titleSim >= 0.90 && it.artistSim >= 0.50 && it.durationDiff <= 8.0))
+    }
+    if (syncedBest != null) {
+        val syncRaw = syncedBest.json.str("syncedLyrics")
+        val synced = parseLrc(syncRaw)
+        if (syncedLooksValid(synced, durS)) {
+            var plain = syncedBest.json.str("plainLyrics")
+            if (plain.isBlank()) plain = synced.joinToString("\n") { it.text }
+            return Triple(synced, plain, "")
+        }
+    }
+
+    // Cadangan: lirik polos hanya bila judul + artis cukup yakin,
+    // tanpa sinkronisasi yang bisa meleset dari suara.
+    val plainBest = ranked.firstOrNull {
+        it.titleSim >= 0.60 && (it.artistSim >= 0.20 || it.titleSim >= 0.85)
+    }
+    if (plainBest != null) {
+        var plain = plainBest.json.str("plainLyrics")
+        if (plain.isBlank() && plainBest.json.str("syncedLyrics").isNotBlank()) {
+            plain = parseLrc(plainBest.json.str("syncedLyrics")).joinToString("\n") { it.text }
+        }
+        if (plain.isNotBlank()) {
+            return Triple(
+                emptyList(),
+                plain,
+                "Lirik ditemukan, tetapi sinkronisasi tidak dipakai karena " +
+                    "kecocokan versi/durasi lagu kurang pasti.",
+            )
+        }
+    }
+
+    return Triple(emptyList(), "", "Lirik tidak ditemukan untuk lagu ini.")
 }
 
 object LyricsState {
@@ -346,30 +584,79 @@ object LyricsState {
     var synced by mutableStateOf<List<LyricLine>>(emptyList())
     var plain by mutableStateOf("")
     var note by mutableStateOf("")
+    private var fetchedForId = ""
+    private var fetchedWithDuration = false
+    private var generation = 0
+    private val cache = HashMap<String, Triple<List<LyricLine>, String, String>>()
 
     fun reset() {
         loading = true
         synced = emptyList()
         plain = ""
         note = ""
+        fetchedForId = ""
+        fetchedWithDuration = false
     }
 
-    suspend fun fetch(t: Track, durS: Double) {
+    suspend fun fetch(t: Track, durS: Double, force: Boolean = false) {
+        // Sudah dimuat dengan durasi yang diketahui: tidak perlu ulang.
+        // Kalau muatan pertama terjadi sebelum durasi diketahui, muat
+        // ulang sekali setelah durasi ada supaya pencocokan akurat.
+        if (!force && fetchedForId == t.id && fetchedWithDuration) return
+        if (!force && loading && fetchedForId == t.id) return
+        val cached = if (force) null else cache[t.id]
+        if (cached != null && (cached.first.isNotEmpty() || cached.second.isNotBlank())) {
+            fetchedForId = t.id
+            fetchedWithDuration = true
+            synced = cached.first
+            plain = cached.second
+            note = cached.third
+            loading = false
+            return
+        }
+        val gen = ++generation
+        if (fetchedForId != t.id) {
+            MusicState.lyricOffsetMs = MusicState.lyricOffsetFor(t.id)
+            synced = emptyList()
+            plain = ""
+            note = ""
+        }
+        fetchedForId = t.id
+        fetchedWithDuration = durS > 0
         loading = true
         try {
             val r = withContext(Dispatchers.IO) { lookup(t, durS) }
-            if (MusicState.current?.id == t.id) {
+            if (gen == generation && MusicState.current?.id == t.id) {
                 synced = r.first
                 plain = r.second
                 note = r.third
+                if (r.first.isNotEmpty() || r.second.isNotBlank()) cache[t.id] = r
             }
         } catch (e: Exception) {
-            synced = emptyList()
-            plain = ""
-            note = "Gagal memuat lirik."
+            if (gen == generation && MusicState.current?.id == t.id) {
+                synced = emptyList()
+                plain = ""
+                note = "Gagal memuat lirik. Periksa koneksi, lalu ketuk untuk coba lagi."
+                fetchedWithDuration = false
+            }
         } finally {
-            loading = false
+            if (gen == generation && MusicState.current?.id == t.id) loading = false
         }
+    }
+
+    // Geser timing lirik per lagu (disimpan), untuk intro video yang
+    // lebih panjang/pendek dari versi rekaman liriknya.
+    fun adjustOffset(deltaMs: Long) {
+        val id = MusicState.current?.id ?: return
+        val next = (MusicState.lyricOffsetMs + deltaMs).coerceIn(-15_000L, 15_000L)
+        MusicState.lyricOffsetMs = next
+        MusicState.saveLyricOffset(id, next)
+    }
+
+    fun resetOffset() {
+        val id = MusicState.current?.id ?: return
+        MusicState.lyricOffsetMs = 0L
+        MusicState.saveLyricOffset(id, 0L)
     }
 }
 
@@ -655,6 +942,15 @@ object MusicState {
     var pState by mutableIntStateOf(-1)
     @Volatile var posAt = 0L
     var lyricOffsetMs by mutableLongStateOf(0L)
+
+    fun lyricOffsetFor(id: String): Long =
+        appCtx?.getSharedPreferences("kilau_lyric_offsets", Context.MODE_PRIVATE)
+            ?.getLong(id, 0L) ?: 0L
+
+    fun saveLyricOffset(id: String, offsetMs: Long) {
+        appCtx?.getSharedPreferences("kilau_lyric_offsets", Context.MODE_PRIVATE)
+            ?.edit()?.putLong(id, offsetMs)?.apply()
+    }
     @Volatile var web: WebView? = null
     @Volatile var ready = false
     @Volatile var pending: String? = null
@@ -672,6 +968,7 @@ object MusicState {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var radioOrder: List<Track> = emptyList()
     private val radioSeeds = HashSet<String>()
+    private var radioGen = 0
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val cache = HashMap<String, List<Track>>()
     // direct = stream langsung sudah prepared & siap bunyi.
@@ -1189,27 +1486,39 @@ object MusicState {
         durS = 0.0
         radioOrder = emptyList()
         radioSeeds.clear()
+        val gen = ++radioGen
         LyricsState.reset()
         load(t.id)
         startWatchdog()
-        scope.launch { extendRadio(t) }
+        scope.launch { extendRadio(t, gen) }
     }
 
     // Ambil "My Mix" dari YouTube untuk lagu benih, tambahkan ke antrian.
-    private suspend fun extendRadio(seed: Track) {
+    private suspend fun extendRadio(seed: Track, gen: Int = radioGen) {
         if (!radioSeeds.add(seed.id)) return
         try {
             val radio = withContext(Dispatchers.IO) {
                 parseRadio(httpPost("next", itBody(videoId = seed.id)), seed.id)
             }
+            // Radio dari lagu lama yang sudah diganti pengguna tidak
+            // boleh menempel ke antrian lagu baru; itu yang membuat
+            // lagu sebelumnya tiba-tiba muncul lagi di antrian.
+            if (gen != radioGen) return
             if (radio.isEmpty()) return
             radioOrder = radioOrder + radio
             val played = queue.take(qIndex + 1)
-            val playedIds = played.map { it.id }.toSet()
+            val queuedIds = queue.map { it.id }.toHashSet()
+            val queuedTitles = queue.map {
+                (it.title + "|" + it.channel).lowercase()
+            }.toHashSet()
             val rest = ArrayList(queue.drop(qIndex + 1))
-            val restIds = rest.map { it.id }.toHashSet()
             for (t in radio) {
-                if (t.id !in playedIds && restIds.add(t.id)) rest.add(t)
+                val key = (t.title + "|" + t.channel).lowercase()
+                if (t.id !in queuedIds && key !in queuedTitles) {
+                    queuedIds.add(t.id)
+                    queuedTitles.add(key)
+                    rest.add(t)
+                }
             }
             queue = played + (if (shuffle) rest.shuffled() else rest.toList())
         } catch (_: Exception) {
@@ -1231,7 +1540,17 @@ object MusicState {
     }
 
     fun next() {
-        val n = qIndex + 1
+        var n = qIndex + 1
+        val cur = current
+        if (cur != null) {
+            val curKey = (cur.title + "|" + cur.channel).lowercase()
+            while (n < queue.size &&
+                (queue[n].id == cur.id ||
+                    (queue[n].title + "|" + queue[n].channel).lowercase() == curKey)
+            ) {
+                n++
+            }
+        }
         if (n < queue.size) {
             play(queue, n)
         } else {
@@ -1240,7 +1559,14 @@ object MusicState {
             current?.let { c ->
                 scope.launch {
                     extendRadio(c)
-                    val n2 = qIndex + 1
+                    var n2 = qIndex + 1
+                    val curKey = (c.title + "|" + c.channel).lowercase()
+                    while (n2 < queue.size &&
+                        (queue[n2].id == c.id ||
+                            (queue[n2].title + "|" + queue[n2].channel).lowercase() == curKey)
+                    ) {
+                        n2++
+                    }
                     if (n2 in queue.indices && current?.id == c.id) play(queue, n2)
                 }
             }
@@ -1613,16 +1939,56 @@ object MusicState {
         }
     }
 
+    // Normalisasi judul/kueri untuk pencarian langsung: huruf kecil,
+    // tanda baca dibuang, spasi dirapikan. Dengan begitu mengetik "A"
+    // menampilkan judul berawalan A, lalu makin lengkap ketikannya
+    // makin persis judul yang tampil di urutan teratas.
+    private fun normTitle(s: String): String = s.lowercase()
+        .replace(Regex("[^a-z0-9 ]"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
+    private fun rankByTitle(tracks: List<Track>, q: String): List<Track> {
+        val query = normTitle(q)
+        if (query.isBlank()) return tracks
+        fun score(t: Track): Int {
+            val title = normTitle(t.title)
+            return when {
+                title == query -> 0
+                title.startsWith(query) -> 1
+                title.split(' ').any { it.startsWith(query) } -> 2
+                title.contains(query) -> 3
+                normTitle(t.channel).startsWith(query) -> 4
+                normTitle(t.channel).contains(query) -> 5
+                else -> 6
+            }
+        }
+        val ranked = tracks.withIndex()
+            .sortedWith(compareBy({ score(it.value) }, { it.index }))
+            .map { it.value }
+        // Tampilkan hanya yang judulnya memang cocok dengan ketikan.
+        // Kecocokan nama channel hanya dipakai kalau tidak ada judul
+        // yang cocok sama sekali, supaya hasil tidak kosong melompong
+        // saat pengguna mencari berdasarkan penyanyi.
+        val titleMatches = ranked.filter { score(it) <= 3 }
+        return if (titleMatches.isNotEmpty()) titleMatches else ranked.filter { score(it) <= 5 }
+    }
+
     suspend fun search(q: String) {
         heading = "Hasil untuk: $q"
         val key = q.lowercase()
         cache[key]?.let {
-            results = it
-            msg = null
+            results = rankByTitle(it, q)
+            msg = if (results.isEmpty()) "Tidak ada judul yang cocok dengan \"$q\"." else null
             return
         }
         fetch {
-            parseTracks(httpPost("search", itBody(query = q))).also { cache[key] = it }
+            val raw = parseTracks(httpPost("search", itBody(query = q)))
+            cache[key] = raw
+            rankByTitle(raw, q)
+        }
+        if (results.isEmpty() && msg == "Tidak ada hasil.") {
+            msg = "Tidak ada judul yang cocok dengan \"$q\"."
         }
     }
 

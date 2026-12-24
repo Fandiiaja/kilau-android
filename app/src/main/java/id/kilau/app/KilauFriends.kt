@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.Firebase
+import java.util.Date
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -95,7 +97,12 @@ suspend fun searchUsers(q: String): List<Pair<String, UserDoc>> {
     if (q.isNotEmpty()) ref = ref.startAt(q).endAt(q + "\uf8ff")
     val docs = ref.limit(40).get().await().documents.filter { it.id != me }
     return docs.map {
-        val d = UserDoc(it.getString("displayName") ?: "", it.getString("bio") ?: "", it.getString("photo") ?: "")
+        val d = UserDoc(
+            it.getString("displayName") ?: "",
+            it.getString("bio") ?: "",
+            it.getString("photo") ?: "",
+            it.getBoolean("verified") ?: false,
+        )
         UserStore.cache[it.id] = d
         it.id to d
     }
@@ -126,6 +133,8 @@ private fun rememberPostsOf(uid: String): State<List<MyPost>?> {
                             it.getLong("likeCount") ?: 0L,
                             it.getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                                 ?.toDate()?.time ?: 0L,
+                            it.getString("caption") ?: "",
+                            it.getLong("commentCount") ?: 0L,
                         )
                     }.sortedByDescending { it.time }
                 } else if (e != null && st.value == null) {
@@ -152,26 +161,66 @@ private val BackIconP: ImageVector = ImageVector.Builder("back2", 24.dp, 24.dp, 
 @Composable
 private fun BackBtn(onClick: () -> Unit) {
     Box(
-        Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onClick),
+        Modifier
+            .size(46.dp)
+            .glassPanel(CircleShape, alpha = .90f, shadow = 5.dp)
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(BackIconP, "Kembali", Modifier.size(26.dp), tint = Gabsy.Ink)
+        Icon(BackIconP, "Kembali", Modifier.size(25.dp), tint = Gabsy.Ink)
     }
 }
 
 @Composable
 private fun StatP(value: String, label: String, modifier: Modifier = Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-        Text(label, fontSize = 13.sp, color = Gabsy.Mute)
+    Column(
+        modifier
+            .clip(RoundedCornerShape(19.dp))
+            .background(Gabsy.Raised.copy(alpha = if (Gabsy.dark) .58f else .72f))
+            .border(1.dp, Gabsy.Edge, RoundedCornerShape(19.dp))
+            .padding(horizontal = 6.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(value, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, maxLines = 1)
+        Text(label, fontSize = 12.sp, color = Gabsy.Mute, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
 @Composable
-private fun ThumbV2(p: MyPost, modifier: Modifier) {
+private fun ThumbV2(p: MyPost, modifier: Modifier, onClick: () -> Unit) {
     val bmp = rememberBase64Bitmap(p.image, sample = 4)
-    Box(modifier.aspectRatio(4f / 5f).background(Gabsy.Panel).clickable { DeepLink.postId = p.id }) {
+    Box(
+        modifier
+            .aspectRatio(4f / 5f)
+            .clip(RoundedCornerShape(19.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Gabsy.Accent.copy(alpha = .28f),
+                        Gabsy.Accent2.copy(alpha = .20f),
+                        Gabsy.Accent3.copy(alpha = .22f),
+                    ),
+                ),
+            )
+            .border(1.dp, Gabsy.Edge, RoundedCornerShape(19.dp))
+            .clickable(onClick = onClick),
+    ) {
         if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (p.likes > 0) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(8.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.Black.copy(alpha = .48f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(KilauIcons.HeartFilled, null, Modifier.size(13.dp), tint = Color.White)
+                Text(p.likes.toString(), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 
@@ -180,13 +229,16 @@ fun FollowButton(other: String, modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val on = other in FollowState.ids
     var busy by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(16.dp)
     Box(
         modifier
-            .height(36.dp)
+            .height(46.dp)
             .clip(shape)
-            .background(if (on) Color.Transparent else Gabsy.Ink)
-            .border(1.dp, if (on) Gabsy.Line else Gabsy.Ink, shape)
+            .background(
+                if (on) Brush.linearGradient(listOf(Gabsy.Raised, Gabsy.Raised))
+                else Gabsy.AuroraDiagonal,
+            )
+            .border(1.dp, if (on) Gabsy.Edge else Color.Transparent, shape)
             .clickable(enabled = !busy) {
                 busy = true
                 scope.launch {
@@ -197,9 +249,14 @@ fun FollowButton(other: String, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            if (on) "Mengikuti" else "Ikuti",
-            color = if (on) Gabsy.Ink else Gabsy.Bg,
-            fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+            when {
+                busy -> "Tunggu..."
+                on -> "Mengikuti"
+                else -> "Ikuti"
+            },
+            color = if (on) Gabsy.Ink else Gabsy.OnAurora,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 13.sp,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
     }
@@ -211,18 +268,32 @@ private fun PersonRow(uid: String, d: UserDoc) {
     Row(
         Modifier
             .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 5.dp)
+            .glassPanel(RoundedCornerShape(24.dp), alpha = .92f, shadow = 5.dp)
             .clickable { PeopleUi.open(uid) }
-            .padding(horizontal = 20.dp, vertical = 10.dp),
+            .padding(horizontal = 13.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        UserAvatar(uid, name, Modifier.size(46.dp))
-        Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
-            Text(name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (d.bio.isNotBlank()) {
-                Text(d.bio, fontSize = 13.sp, color = Gabsy.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        Box(
+            Modifier
+                .size(54.dp)
+                .border(2.dp, Gabsy.Aurora, CircleShape)
+                .padding(2.5.dp),
+        ) {
+            UserAvatar(uid, name, Modifier.fillMaxSize())
         }
-        FollowButton(uid)
+        Column(Modifier.padding(start = 12.dp, end = 10.dp).weight(1f)) {
+            NameWithBadge(name, d.verified, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(
+                d.bio.ifBlank { "Lihat profil" },
+                fontSize = 13.sp,
+                color = Gabsy.Mute,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+        FollowButton(uid, Modifier.width(104.dp))
     }
 }
 
@@ -248,38 +319,93 @@ fun FindScreen() {
     }
     BackHandler { PeopleUi.find = false }
 
-    Column(Modifier.fillMaxSize().background(Gabsy.Bg).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Gabsy.PageBrush).statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(start = 14.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BackBtn { PeopleUi.find = false }
-            Text("Cari teman", fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(start = 6.dp))
+            Column(Modifier.padding(start = 12.dp)) {
+                Text(
+                    "Cari teman",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 26.sp,
+                    lineHeight = 29.sp,
+                    letterSpacing = (-0.6).sp,
+                )
+                Text("Temukan orang untuk diikuti", color = Gabsy.Mute, fontSize = 12.sp)
+            }
         }
         OutlinedTextField(
             value = q,
             onValueChange = { if (it.length <= 30) q = it },
             placeholder = { Text("Cari nama") },
+            leadingIcon = {
+                Icon(KilauIcons.Search, contentDescription = null, tint = Gabsy.Accent)
+            },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            shape = RoundedCornerShape(21.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = Gabsy.Panel.copy(alpha = .94f),
+                unfocusedContainerColor = Gabsy.Panel.copy(alpha = .88f),
+                focusedBorderColor = Gabsy.Accent,
+                unfocusedBorderColor = Gabsy.Edge,
+                focusedTextColor = Gabsy.Ink,
+                unfocusedTextColor = Gabsy.Ink,
+                cursorColor = Gabsy.Accent2,
+            ),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         val list = results
         when {
             err != null -> Text(
-                "Gagal mencari: $err", color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(20.dp),
+                "Gagal mencari: $err",
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .padding(horizontal = 18.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.error.copy(alpha = .10f))
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
             )
             list == null -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                CircularProgressIndicator(color = Gabsy.Accent)
             }
-            list.isEmpty() -> Text(
-                if (q.isBlank()) "Belum ada pengguna lain.\nAjak temanmu mendaftar dulu." else "Tidak ada yang cocok.",
-                color = Gabsy.Mute, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(40.dp),
-            )
-            else -> LazyColumn(contentPadding = PaddingValues(bottom = 140.dp)) {
+            list.isEmpty() -> Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 18.dp)
+                    .glassPanel(RoundedCornerShape(30.dp), alpha = .92f, shadow = 6.dp)
+                    .padding(horizontal = 28.dp, vertical = 34.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier
+                            .size(60.dp)
+                            .clip(RoundedCornerShape(21.dp))
+                            .background(Gabsy.AuroraDiagonal),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(KilauIcons.Search, null, Modifier.size(29.dp), tint = Gabsy.OnAurora)
+                    }
+                    Text(
+                        if (q.isBlank()) "Belum ada pengguna lain" else "Tidak ada yang cocok",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 17.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                    Text(
+                        if (q.isBlank()) "Ajak temanmu mendaftar dulu." else "Coba nama lain atau periksa ejaannya.",
+                        color = Gabsy.Mute,
+                        textAlign = TextAlign.Center,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+            else -> LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 140.dp)) {
                 items(list, key = { it.first }) { PersonRow(it.first, it.second) }
             }
         }
@@ -295,74 +421,185 @@ fun OtherProfile(uid: String) {
     LaunchedEffect(uid) { runCatching { doc = UserStore.load(uid, force = true) } }
     val name = doc?.name?.takeIf { it.isNotBlank() } ?: "pengguna"
     val bio = doc?.bio.orEmpty()
+    val verified = doc?.verified == true
     val photo = rememberBase64Bitmap(doc?.photo.orEmpty())
     val posts by rememberPostsOf(uid)
     val followers = rememberIdSet("users/$uid/followers").value.size
     val following = rememberIdSet("users/$uid/following").value.size
     val likes = posts?.sumOf { it.likes } ?: 0L
-    BackHandler { PeopleUi.view = null }
+    var viewerIndex by remember(uid) { mutableStateOf<Int?>(null) }
+    BackHandler(enabled = viewerIndex == null) { PeopleUi.view = null }
 
-    Column(Modifier.fillMaxSize().background(Gabsy.Bg).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Gabsy.PageBrush).statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(start = 14.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BackBtn { PeopleUi.view = null }
-            Text(
-                name, fontWeight = FontWeight.Bold, fontSize = 20.sp, maxLines = 1,
-                modifier = Modifier.padding(start = 6.dp),
-            )
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                NameWithBadge(name, verified, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                Text("Profil pengguna", color = Gabsy.Mute, fontSize = 12.sp)
+            }
         }
         Column(
             Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 140.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 140.dp),
         ) {
-            if (photo != null) {
-                Image(photo, null, Modifier.size(96.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-            } else {
-                Box(
-                    Modifier.size(96.dp).clip(CircleShape).background(Gabsy.Raised),
-                    contentAlignment = Alignment.Center,
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .glassPanel(RoundedCornerShape(32.dp), alpha = .94f, shadow = 8.dp)
+                    .border(1.dp, Gabsy.Aurora, RoundedCornerShape(32.dp))
+                    .padding(20.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(98.dp)
+                            .border(3.dp, Gabsy.Aurora, CircleShape)
+                            .padding(4.dp),
+                    ) {
+                        if (photo != null) {
+                            Image(
+                                photo,
+                                null,
+                                Modifier.fillMaxSize().clip(CircleShape),
+                                contentScale = ContentScale.Crop,
+                            )
+                        } else {
+                            Avatar(name, Gabsy.Raised, Modifier.fillMaxSize())
+                        }
+                    }
+                    Column(Modifier.padding(start = 16.dp).weight(1f)) {
+                        NameWithBadge(
+                            name,
+                            verified,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 2,
+                        )
+                        Text(
+                            if (uid == me) "Profil kamu" else "Pengguna gabsy",
+                            color = Gabsy.OnAurora,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .padding(top = 8.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(Gabsy.Aurora)
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+                Text(
+                    if (bio.isBlank()) "Belum ada bio" else bio,
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp,
+                    color = if (bio.isBlank()) Gabsy.Mute else Gabsy.Ink,
+                    modifier = Modifier.padding(top = 18.dp),
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 19.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(name.take(1).uppercase(), fontWeight = FontWeight.Bold, fontSize = 38.sp)
+                    StatP(likes.toString(), "Suka", Modifier.weight(1f))
+                    StatP(followers.toString(), "Pengikut", Modifier.weight(1f))
+                    StatP(following.toString(), "Mengikuti", Modifier.weight(1f))
+                }
+                if (uid != me) ProfileActions(uid)
+            }
+
+            Row(
+                Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .width(4.dp)
+                        .height(27.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Gabsy.Aurora),
+                )
+                Column(Modifier.padding(start = 11.dp).weight(1f)) {
+                    Text("Postingan", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+                    Text("Momen yang dibagikan", color = Gabsy.Mute, fontSize = 12.sp)
+                }
+                posts?.let {
+                    Text(
+                        "${it.size} foto",
+                        color = Gabsy.Accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Gabsy.Accent.copy(alpha = .13f))
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
                 }
             }
-            Spacer(Modifier.height(18.dp))
-            HorizontalDivider(color = Gabsy.Line)
-            Row(Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
-                StatP(likes.toString(), "Suka", Modifier.weight(1f))
-                StatP(followers.toString(), "Pengikut", Modifier.weight(1f))
-                StatP(following.toString(), "Mengikuti", Modifier.weight(1f))
-            }
-            HorizontalDivider(color = Gabsy.Line)
-            Text(name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.padding(top = 16.dp))
-            Text(
-                if (bio.isBlank()) "Belum ada bio" else bio,
-                fontSize = 14.sp, color = Gabsy.Mute, modifier = Modifier.padding(top = 2.dp),
-            )
-            if (uid != me) ProfileActions(uid)
-            Spacer(Modifier.height(20.dp))
+
             val list = posts
             when {
                 list == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+                    CircularProgressIndicator(color = Gabsy.Accent)
                 }
-                list.isEmpty() -> Box(Modifier.fillMaxWidth().padding(top = 28.dp), contentAlignment = Alignment.Center) {
-                    Text("Belum ada postingan", color = Gabsy.Mute)
+                list.isEmpty() -> Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .glassPanel(RoundedCornerShape(28.dp), alpha = .92f, shadow = 6.dp)
+                        .padding(horizontal = 26.dp, vertical = 34.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier
+                                .size(58.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Gabsy.AuroraDiagonal),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(KilauIcons.Home, null, Modifier.size(28.dp), tint = Gabsy.OnAurora)
+                        }
+                        Text(
+                            "Belum ada postingan",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 17.sp,
+                            modifier = Modifier.padding(top = 15.dp),
+                        )
+                    }
                 }
-                else -> list.chunked(3).forEach { row ->
+                else -> list.chunked(3).forEachIndexed { rowIndex, row ->
                     Row(
-                        Modifier.fillMaxWidth().padding(bottom = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        row.forEach { ThumbV2(it, Modifier.weight(1f)) }
+                        row.forEachIndexed { colIndex, post ->
+                            ThumbV2(post, Modifier.weight(1f)) {
+                                viewerIndex = rowIndex * 3 + colIndex
+                            }
+                        }
                         repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
+        }
+    }
+
+    val openIndex = viewerIndex
+    val openPosts = posts
+    if (openIndex != null && openPosts != null) {
+        Box(Modifier.fillMaxSize().background(Gabsy.Bg).statusBarsPadding()) {
+            ProfilePostsViewer(
+                username = name,
+                posts = openPosts.map {
+                    FeedPost(it.id, uid, name, it.caption, it.image, it.likes, it.comments, Date(it.time))
+                },
+                startIndex = openIndex,
+                onClose = { viewerIndex = null },
+            )
         }
     }
 }

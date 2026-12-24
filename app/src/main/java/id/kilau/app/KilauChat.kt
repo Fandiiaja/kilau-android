@@ -2,16 +2,20 @@ package id.kilau.app
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,16 +128,17 @@ fun RoomAvatar(r: RoomInfo, size: Dp) {
 @Composable
 fun ProfileActions(uid: String) {
     Row(
-        Modifier.fillMaxWidth().padding(top = 14.dp),
+        Modifier.fillMaxWidth().padding(top = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         FollowButton(uid, Modifier.weight(1f))
         OutlinedButton(
             onClick = { ChatUi.startDm(uid) },
-            modifier = Modifier.weight(1f).height(36.dp),
+            modifier = Modifier.weight(1f).height(46.dp),
+            shape = RoundedCornerShape(16.dp),
             contentPadding = PaddingValues(0.dp),
         ) {
-            Text("Pesan", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("Pesan", fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -141,18 +146,67 @@ fun ProfileActions(uid: String) {
 @Composable
 private fun RoomRow(r: RoomInfo) {
     Row(
-        Modifier.fillMaxWidth().clickable { ChatUi.room = r }.padding(horizontal = 20.dp, vertical = 10.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 5.dp)
+            .glassPanel(RoundedCornerShape(24.dp), alpha = .92f, shadow = 5.dp)
+            .clickable { ChatUi.room = r }
+            .padding(horizontal = 13.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RoomAvatar(r, 50.dp)
-        Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
-            Text(roomTitle(r), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(
+            Modifier
+                .size(56.dp)
+                .border(2.dp, Gabsy.Aurora, CircleShape)
+                .padding(2.5.dp),
+        ) {
+            RoomAvatar(r, 51.dp)
+        }
+        Column(Modifier.padding(start = 13.dp, end = 8.dp).weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    roomTitle(r),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (r.type == "group") {
+                    Text(
+                        "Grup",
+                        color = Gabsy.OnAurora,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .padding(start = 7.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Gabsy.Aurora)
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                    )
+                }
+            }
             Text(
-                r.lastText.ifBlank { "Belum ada pesan" }, fontSize = 13.sp, color = Gabsy.Mute,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                r.lastText.ifBlank { "Belum ada pesan — sapa duluan" },
+                fontSize = 13.sp,
+                color = Gabsy.Mute,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp),
             )
         }
-        if (r.lastText.isNotBlank()) Text(timeAgoId(r.lastAt), fontSize = 12.sp, color = Gabsy.Mute)
+        Column(horizontalAlignment = Alignment.End) {
+            if (r.lastText.isNotBlank()) {
+                Text(timeAgoId(r.lastAt), fontSize = 11.sp, color = Gabsy.Accent, fontWeight = FontWeight.Bold)
+            }
+            Text(
+                "›",
+                color = Gabsy.Mute,
+                fontSize = 24.sp,
+                lineHeight = 24.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
     }
 }
 
@@ -161,28 +215,77 @@ fun ChatListScreen() {
     val rooms by rememberRooms()
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 18.dp, top = 14.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Chat", fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Chat",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 30.sp,
+                    lineHeight = 33.sp,
+                    letterSpacing = (-0.7).sp,
+                )
+                Text("Ngobrol santai, tetap dekat", color = Gabsy.Mute, fontSize = 12.sp)
+            }
             Box(
-                Modifier.size(44.dp).clip(CircleShape).clickable { ChatUi.newChat = true },
+                Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(17.dp))
+                    .background(Gabsy.AuroraDiagonal)
+                    .clickable { ChatUi.newChat = true },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(KilauIcons.Add, "Chat baru", Modifier.size(26.dp), tint = Gabsy.Ink)
+                Icon(KilauIcons.Add, "Chat baru", Modifier.size(25.dp), tint = Gabsy.OnAurora)
             }
         }
         val list = rooms
         when {
             list == null -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                CircularProgressIndicator(color = Gabsy.Accent)
             }
-            list.isEmpty() -> Text(
-                "Belum ada chat.\nTekan + untuk mulai, atau buka profil temanmu lalu tekan Pesan.",
-                color = Gabsy.Mute, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(40.dp),
-            )
-            else -> LazyColumn(contentPadding = PaddingValues(bottom = 140.dp)) {
+            list.isEmpty() -> Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 20.dp)
+                    .glassPanel(RoundedCornerShape(30.dp), alpha = .92f, shadow = 6.dp)
+                    .padding(horizontal = 28.dp, vertical = 36.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Gabsy.AuroraDiagonal),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(KilauIcons.Comment, null, Modifier.size(31.dp), tint = Gabsy.OnAurora)
+                    }
+                    Text(
+                        "Belum ada chat",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 19.sp,
+                        modifier = Modifier.padding(top = 17.dp),
+                    )
+                    Text(
+                        "Mulai percakapan baru, atau buka profil temanmu lalu tekan Pesan.",
+                        color = Gabsy.Mute,
+                        textAlign = TextAlign.Center,
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp,
+                        modifier = Modifier.padding(top = 7.dp),
+                    )
+                    Button(
+                        onClick = { ChatUi.newChat = true },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.padding(top = 19.dp).height(48.dp),
+                    ) {
+                        Text("Mulai chat baru", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            else -> LazyColumn(contentPadding = PaddingValues(top = 4.dp, bottom = 140.dp)) {
                 items(list, key = { it.id }) { RoomRow(it) }
             }
         }
@@ -202,66 +305,193 @@ fun NewChatScreen() {
     }
     BackHandler { ChatUi.newChat = false }
 
-    Column(Modifier.fillMaxSize().background(Gabsy.Bg).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(Gabsy.PageBrush).statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp),
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 14.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Chat baru", fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = { ChatUi.newChat = false }) { Text("Batal") }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Chat baru",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 28.sp,
+                    lineHeight = 31.sp,
+                    letterSpacing = (-0.6).sp,
+                )
+                Text(
+                    when {
+                        picked.isEmpty() -> "Pilih teman untuk mulai ngobrol"
+                        picked.size == 1 -> "1 orang dipilih untuk DM"
+                        else -> "${picked.size} orang dipilih untuk room grup"
+                    },
+                    color = Gabsy.Mute,
+                    fontSize = 12.sp,
+                )
+            }
+            TextButton(onClick = { ChatUi.newChat = false }) {
+                Text("Batal", fontWeight = FontWeight.Bold)
+            }
         }
         if (ids.isEmpty()) {
-            Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "Kamu belum mengikuti siapa pun.\nIkuti teman dulu, lalu mulai chat.",
-                    color = Gabsy.Mute, textAlign = TextAlign.Center,
-                )
-                Button(
-                    onClick = { ChatUi.newChat = false; PeopleUi.find = true },
-                    modifier = Modifier.padding(top = 16.dp),
-                ) { Text("Cari teman") }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 20.dp)
+                    .glassPanel(RoundedCornerShape(30.dp), alpha = .92f, shadow = 6.dp)
+                    .padding(horizontal = 28.dp, vertical = 36.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Gabsy.AuroraDiagonal),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(KilauIcons.Search, null, Modifier.size(30.dp), tint = Gabsy.OnAurora)
+                    }
+                    Text(
+                        "Belum mengikuti siapa pun",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 18.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 17.dp),
+                    )
+                    Text(
+                        "Ikuti teman dulu, lalu mulai chat dari sini.",
+                        color = Gabsy.Mute,
+                        textAlign = TextAlign.Center,
+                        fontSize = 14.sp,
+                        lineHeight = 21.sp,
+                        modifier = Modifier.padding(top = 7.dp),
+                    )
+                    Button(
+                        onClick = { ChatUi.newChat = false; PeopleUi.find = true },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.padding(top = 19.dp).height(48.dp),
+                    ) { Text("Cari teman", fontWeight = FontWeight.Bold) }
+                }
             }
             Spacer(Modifier.weight(1f))
         } else {
             Text(
-                "Pilih satu orang untuk DM, atau dua orang atau lebih untuk room grup.",
-                fontSize = 13.sp, color = Gabsy.Mute,
+                "Satu orang untuk DM, dua orang atau lebih untuk room grup.",
+                fontSize = 13.sp,
+                color = Gabsy.Mute,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
             )
-            LazyColumn(Modifier.weight(1f)) {
+            LazyColumn(
+                Modifier.weight(1f),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 12.dp),
+            ) {
                 items(ids, key = { it }) { uid ->
                     val name = UserStore.cache[uid]?.name?.takeIf { it.isNotBlank() } ?: "pengguna"
+                    val bio = UserStore.cache[uid]?.bio.orEmpty()
                     val on = uid in picked
                     Row(
                         Modifier
                             .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 5.dp)
+                            .clip(RoundedCornerShape(23.dp))
+                            .background(
+                                if (on) Gabsy.Accent.copy(alpha = if (Gabsy.dark) .20f else .11f)
+                                else Gabsy.Panel.copy(alpha = .90f),
+                            )
+                            .border(
+                                1.dp,
+                                if (on) Gabsy.Aurora
+                                else Brush.linearGradient(listOf(Gabsy.Edge, Gabsy.Edge)),
+                                RoundedCornerShape(23.dp),
+                            )
                             .clickable { picked = if (on) picked - uid else picked + uid }
-                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                            .padding(horizontal = 13.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        UserAvatar(uid, name, Modifier.size(44.dp))
-                        Text(
-                            name, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 12.dp).weight(1f),
-                        )
-                        Checkbox(checked = on, onCheckedChange = { picked = if (on) picked - uid else picked + uid })
+                        Box(
+                            Modifier
+                                .size(52.dp)
+                                .border(2.dp, if (on) Gabsy.Aurora else Brush.linearGradient(listOf(Gabsy.Line, Gabsy.Line)), CircleShape)
+                                .padding(2.5.dp),
+                        ) {
+                            UserAvatar(uid, name, Modifier.fillMaxSize())
+                        }
+                        Column(Modifier.padding(start = 12.dp, end = 10.dp).weight(1f)) {
+                            Text(
+                                name,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                bio.ifBlank { if (on) "Dipilih" else "Ketuk untuk memilih" },
+                                color = if (on && bio.isBlank()) Gabsy.Accent else Gabsy.Mute,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .size(29.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (on) Gabsy.AuroraDiagonal
+                                    else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)),
+                                )
+                                .border(
+                                    1.5.dp,
+                                    if (on) Color.Transparent else Gabsy.Line,
+                                    CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (on) {
+                                Text("✓", color = Gabsy.OnAurora, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                            }
+                        }
                     }
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+        ) {
             if (picked.size >= 2) {
                 OutlinedTextField(
                     value = groupName,
                     onValueChange = { if (it.length <= 40) groupName = it },
                     label = { Text("Nama room") },
+                    placeholder = { Text("Contoh: Nongkrong Sabtu") },
                     singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Gabsy.Panel,
+                        unfocusedContainerColor = Gabsy.Panel.copy(alpha = .88f),
+                        focusedBorderColor = Gabsy.Accent,
+                        unfocusedBorderColor = Gabsy.Edge,
+                        cursorColor = Gabsy.Accent2,
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
             }
             err?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.padding(bottom = 6.dp))
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .padding(bottom = 8.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.error.copy(alpha = .10f))
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                )
             }
             Button(
                 onClick = {
@@ -281,9 +511,18 @@ fun NewChatScreen() {
                     }
                 },
                 enabled = !busy && picked.isNotEmpty() && (picked.size == 1 || groupName.isNotBlank()),
-                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.fillMaxWidth().height(54.dp),
             ) {
-                Text(if (picked.size >= 2) "Buat room (${picked.size + 1} orang)" else "Mulai chat")
+                Text(
+                    when {
+                        busy -> "Membuat chat..."
+                        picked.size >= 2 -> "Buat room (${picked.size + 1} orang)"
+                        else -> "Mulai chat"
+                    },
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 15.sp,
+                )
             }
         }
     }

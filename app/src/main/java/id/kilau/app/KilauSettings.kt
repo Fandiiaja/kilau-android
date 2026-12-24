@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -63,23 +64,54 @@ private fun errorColor(): Color = MaterialTheme.colorScheme.error
 
 @Composable
 private fun TopBar(title: String, onBack: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Box(
-            Modifier.size(44.dp).clip(CircleShape).clickable(onClick = onBack),
+            Modifier
+                .size(46.dp)
+                .glassPanel(CircleShape, alpha = .90f, shadow = 5.dp)
+                .clickable(onClick = onBack),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(BackIcon, "Kembali", Modifier.size(26.dp), tint = Gabsy.Ink)
+            Icon(BackIcon, "Kembali", Modifier.size(25.dp), tint = Gabsy.Ink)
         }
-        Text(title, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(start = 6.dp))
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(
+                title,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 26.sp,
+                lineHeight = 29.sp,
+                letterSpacing = (-0.6).sp,
+            )
+            Text("Atur akun dan pengalamanmu", color = Gabsy.Mute, fontSize = 12.sp)
+        }
     }
 }
 
 @Composable
 private fun SectionLabel(text: String) {
-    Text(
-        text, color = Gabsy.Mute, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(top = 22.dp, bottom = 2.dp),
-    )
+    Row(
+        Modifier.padding(top = 24.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .width(4.dp)
+                .height(18.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Gabsy.Aurora),
+        )
+        Text(
+            text,
+            color = Gabsy.Accent,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.2.sp,
+            modifier = Modifier.padding(start = 9.dp),
+        )
+    }
 }
 
 @Composable
@@ -89,41 +121,72 @@ private fun SettingRow(
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
-    Column(
+    Row(
         Modifier
             .fillMaxWidth()
+            .padding(bottom = 9.dp)
+            .glassPanel(RoundedCornerShape(22.dp), alpha = .92f, shadow = 4.dp)
             .then(
                 if (onClick != null && enabled) Modifier.clickable(onClick = onClick)
                 else Modifier
             )
-            .padding(vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
-            color = if (enabled) Gabsy.Ink else Gabsy.Mute,
-        )
-        if (sub.isNotBlank()) {
-            Text(sub, fontSize = 13.sp, color = Gabsy.Mute, modifier = Modifier.padding(top = 2.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = if (enabled) Gabsy.Ink else Gabsy.Mute,
+            )
+            if (sub.isNotBlank()) {
+                Text(
+                    sub,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    color = Gabsy.Mute,
+                    modifier = Modifier.padding(top = 3.dp),
+                )
+            }
+        }
+        if (onClick != null) {
+            Text(
+                "›",
+                color = if (enabled) Gabsy.Accent else Gabsy.Mute,
+                fontSize = 26.sp,
+                lineHeight = 26.sp,
+                modifier = Modifier.padding(start = 12.dp),
+            )
         }
     }
-    HorizontalDivider(color = Gabsy.Line)
 }
 
 @Composable
 private fun ThemeChip(label: String, value: String, modifier: Modifier) {
     val ctx = LocalContext.current
     val on = ThemeSettings.mode == value
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(16.dp)
     Box(
         modifier
-            .height(44.dp)
+            .height(48.dp)
             .clip(shape)
-            .background(if (on) Gabsy.Ink else Color.Transparent)
-            .border(1.dp, if (on) Gabsy.Ink else Gabsy.Line, shape)
+            .background(
+                if (on) Gabsy.AuroraDiagonal
+                else Brush.linearGradient(
+                    listOf(Gabsy.Panel.copy(alpha = .90f), Gabsy.Panel.copy(alpha = .90f)),
+                ),
+            )
+            .border(1.dp, if (on) Color.Transparent else Gabsy.Edge, shape)
             .clickable { ThemeSettings.set(ctx, value) },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = if (on) Gabsy.Bg else Gabsy.Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Text(
+            label,
+            color = if (on) Gabsy.OnAurora else Gabsy.Ink,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 14.sp,
+        )
     }
 }
 
@@ -198,7 +261,7 @@ fun SettingsPage(onBack: () -> Unit, onEdit: () -> Unit) {
             .fillMaxSize()
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 140.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 140.dp),
     ) {
         TopBar("Pengaturan", onBack)
         SectionLabel("AKUN")
@@ -252,6 +315,22 @@ fun SettingsPage(onBack: () -> Unit, onEdit: () -> Unit) {
         }
         SectionLabel("KEAMANAN")
         SettingRow("Email", email)
+        val emailVerified = Firebase.auth.currentUser?.isEmailVerified == true
+        SettingRow(
+            "Verifikasi email",
+            if (emailVerified) {
+                "Terverifikasi — tautan lupa kata sandi dikirim ke email ini"
+            } else {
+                "Belum terverifikasi — ketuk untuk mengirim tautan verifikasi"
+            },
+            enabled = !emailVerified && email.isNotBlank(),
+        ) {
+            scope.launch {
+                runCatching {
+                    Firebase.auth.currentUser?.sendEmailVerification()?.await()
+                }
+            }
+        }
         SettingRow(
             "Ubah kata sandi",
             when {
@@ -276,16 +355,36 @@ fun SettingsPage(onBack: () -> Unit, onEdit: () -> Unit) {
                 }
             }
         }
-        SectionLabel("TENTANG")
+        SectionLabel("PEMBARUAN OTA")
         SettingRow(
-            "Versi",
-            "Gabsy ${BuildConfig.VERSION_NAME} (build ${BuildConfig.BUILD_NUMBER}) — ketuk untuk cek pembaruan",
+            "Versi & pembaruan",
+            when {
+                UpdateState.downloading ->
+                    "Sedang mengunduh Gabsy ${UpdateState.latest} di dalam aplikasi…"
+                UpdateState.latestBuild > BuildConfig.BUILD_NUMBER ->
+                    "Gabsy ${UpdateState.latest} tersedia — ketuk untuk unduh & pasang tanpa membuka browser"
+                UpdateState.checking ->
+                    "Gabsy ${BuildConfig.VERSION_NAME} (build ${BuildConfig.BUILD_NUMBER}) — memeriksa pembaruan…"
+                UpdateState.checkError != null ->
+                    "Gabsy ${BuildConfig.VERSION_NAME} (build ${BuildConfig.BUILD_NUMBER}) — gagal memeriksa, ketuk untuk coba lagi"
+                UpdateState.latest.isNotBlank() ->
+                    "Gabsy ${BuildConfig.VERSION_NAME} (build ${BuildConfig.BUILD_NUMBER}) — sudah versi terbaru, ketuk untuk periksa lagi"
+                else ->
+                    "Gabsy ${BuildConfig.VERSION_NAME} (build ${BuildConfig.BUILD_NUMBER}) — ketuk untuk cek pembaruan"
+            },
         ) {
+            // Pemeriksaan manual selalu membuka lagi dialog OTA bila ada
+            // versi baru, walaupun sebelumnya pengguna memilih "Nanti".
+            UpdateState.dismissed = ""
             UpdateState.tick++
         }
         Spacer(Modifier.height(24.dp))
-        OutlinedButton(onClick = { showLogout = true }, modifier = Modifier.fillMaxWidth()) {
-            Text("Keluar", color = errorColor())
+        OutlinedButton(
+            onClick = { showLogout = true },
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+        ) {
+            Text("Keluar", color = errorColor(), fontWeight = FontWeight.ExtraBold)
         }
     }
 }
@@ -441,7 +540,7 @@ fun EditProfilePage(uid: String, onBack: () -> Unit) {
             .fillMaxSize()
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 140.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 140.dp),
     ) {
         TopBar("Edit profil", onBack)
         if (!loaded && loadError == null) {
@@ -450,41 +549,76 @@ fun EditProfilePage(uid: String, onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                CircularProgressIndicator(Modifier.size(22.dp), color = Gabsy.Accent, strokeWidth = 2.dp)
                 Text("  Memuat profil...", color = Gabsy.Mute, fontSize = 14.sp)
             }
         }
         if (!loaded && loadError != null) {
-            Text(loadError!!, color = errorColor(), fontSize = 14.sp)
+            Text(
+                loadError!!,
+                color = errorColor(),
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(errorColor().copy(alpha = .10f))
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+            )
             OutlinedButton(
                 onClick = { retryTick++ },
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            ) { Text("Coba lagi") }
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().height(50.dp).padding(top = 12.dp),
+            ) { Text("Coba lagi", fontWeight = FontWeight.Bold) }
             Spacer(Modifier.height(16.dp))
         }
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .glassPanel(RoundedCornerShape(30.dp), alpha = .92f, shadow = 6.dp)
+                .padding(vertical = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Box(
-                Modifier.size(110.dp).clip(CircleShape).background(Gabsy.Raised)
+                Modifier
+                    .size(116.dp)
+                    .border(3.dp, Gabsy.Aurora, CircleShape)
+                    .padding(4.dp)
+                    .clip(CircleShape)
+                    .background(Gabsy.AuroraDiagonal)
                     .clickable(enabled = loaded && !busy) { pick() },
                 contentAlignment = Alignment.Center,
             ) {
                 if (bmp != null) {
-                    Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    Image(bmp, null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
                 } else {
-                    Text(name.take(1).uppercase(), fontWeight = FontWeight.Bold, fontSize = 42.sp)
+                    Text(
+                        name.take(1).uppercase().ifBlank { "?" },
+                        color = Gabsy.OnAurora,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 42.sp,
+                    )
                 }
             }
             TextButton(onClick = { pick() }, enabled = loaded && !busy) {
                 Text(if (busy) "Memproses..." else "Ganti foto")
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(18.dp))
         OutlinedTextField(
             value = name,
             onValueChange = { if (it.length <= 30) name = it },
             label = { Text("Nama") },
             singleLine = true,
             enabled = loaded && !busy,
+            shape = RoundedCornerShape(18.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = Gabsy.Panel.copy(alpha = .94f),
+                unfocusedContainerColor = Gabsy.Panel.copy(alpha = .88f),
+                focusedBorderColor = Gabsy.Accent,
+                unfocusedBorderColor = Gabsy.Edge,
+                cursorColor = Gabsy.Accent2,
+            ),
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(12.dp))
@@ -493,16 +627,36 @@ fun EditProfilePage(uid: String, onBack: () -> Unit) {
             onValueChange = { if (it.length <= 150) bio = it },
             label = { Text("Bio") },
             enabled = loaded && !busy,
+            shape = RoundedCornerShape(18.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = Gabsy.Panel.copy(alpha = .94f),
+                unfocusedContainerColor = Gabsy.Panel.copy(alpha = .88f),
+                focusedBorderColor = Gabsy.Accent,
+                unfocusedBorderColor = Gabsy.Edge,
+                cursorColor = Gabsy.Accent2,
+            ),
             modifier = Modifier.fillMaxWidth().height(120.dp),
         )
         msg?.let {
-            Text(it, color = errorColor(), fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+            Text(
+                it,
+                color = errorColor(),
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(errorColor().copy(alpha = .10f))
+                    .padding(horizontal = 13.dp, vertical = 10.dp),
+            )
         }
         Spacer(Modifier.height(16.dp))
         Button(
             onClick = { save() },
             enabled = loaded && !busy && name.isNotBlank(),
-            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth().height(56.dp),
         ) {
             Text(
                 when {
