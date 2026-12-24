@@ -20,6 +20,11 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import java.net.URL
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.asImageBitmap
 
 /**
@@ -55,6 +60,9 @@ class KilauMusicService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
     @Volatile private var artId: String? = null
     @Volatile private var art: Bitmap? = null
+    private val scope = CoroutineScope(Dispatchers.Main + Job())
+    private var lyricFetchId: String? = null
+    private var lyricFetchWithDur = false
 
     private val tick = object : Runnable {
         override fun run() {
@@ -100,6 +108,7 @@ class KilauMusicService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        scope.cancel()
         endedTicks = 0
         releaseLocks()
         handler.removeCallbacksAndMessages(null)
@@ -216,11 +225,60 @@ class KilauMusicService : Service() {
         }
     }
 
+    // Baris lirik yang sedang dinyanyikan, mengikuti posisi lagu +
+    // offset timing pilihan pengguna. Null bila lirik tersinkron
+    // belum ada / lagu belum sampai baris pertama.
+    private fun currentLyric(): String? {
+        val lines = LyricsState.synced
+        if (lines.isEmpty()) return null
+        var pos = MusicState.posMs + MusicState.lyricOffsetMs
+        if (playing() && MusicState.posAt > 0L) {
+            pos += (System.currentTimeMillis() - MusicState.posAt)
+                .coerceIn(0L, 1500L)
+        }
+        val idx = lines.indexOfLast { it.timeMs <= pos }
+        if (idx < 0) return null
+        return lines[idx].text.takeIf { it.isNotBlank() }
+    }
+
+    private fun nextLyric(): String? {
+        val lines = LyricsState.synced
+        if (lines.isEmpty()) return null
+        var pos = MusicState.posMs + MusicState.lyricOffsetMs
+        if (playing() && MusicState.posAt > 0L) {
+            pos += (System.currentTimeMillis() - MusicState.posAt)
+                .coerceIn(0L, 1500L)
+        }
+        val idx = lines.indexOfLast { it.timeMs <= pos }
+        return lines.getOrNull(idx + 1)?.text?.takeIf { it.isNotBlank() }
+    }
+
+    // Lirik harus tetap termuat walau pengguna langsung keluar
+    // aplikasi tanpa membuka Now Playing: service yang memicunya.
+    private fun ensureLyrics(t: Track?) {
+        if (t == null) return
+        val withDur = MusicState.durS > 0.0
+        if (lyricFetchId == t.id && (lyricFetchWithDur || !withDur)) return
+        lyricFetchId = t.id
+        lyricFetchWithDur = withDur
+        scope.launch { LyricsState.fetch(t, MusicState.durS) }
+    }
+
     private fun updateSessionMetadata(t: Track?) {
+        val lyric = currentLyric()
         session.setMetadata(
             MediaMetadata.Builder()
                 .putString(MediaMetadata.METADATA_KEY_TITLE, t?.title ?: "")
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, t?.channel ?: "")
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, t?.channel ?: "")
+                .putString(
+                    MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,
+                    lyric ?: (t?.channel ?: ""),
+                )
+                .putString(
+                    MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION,
+                    lyric ?: "",
+                )
                 .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art)
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, (MusicState.durS * 1000).toLong())
                 .build()
@@ -233,9 +291,19 @@ class KilauMusicService : Service() {
         val posS = (MusicState.posMs / 1000).toInt()
         val durS = MusicState.durS.toInt()
         loadArt(t)
+        ensureLyrics(t)
+        val lyric = currentLyric()
+        val next = nextLyric()
         return Notification.Builder(this, CH)
             .setContentTitle(t?.title ?: "Gabsy")
-            .setContentText(t?.channel ?: "")
+            .setContentText(
+                when {
+                    lyric != null && next != null -> "♪ $lyric\n$next"
+                    lyric != null -> "♪ $lyric"
+                    else -> t?.channel ?: ""
+                }
+            )
+            .setSubText(if (lyric != null) t?.channel else null)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setLargeIcon(art)
             .setContentIntent(openApp())
