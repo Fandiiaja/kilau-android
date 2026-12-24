@@ -5,6 +5,8 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+import java.util.Base64
+
 // Kunci DEBUG bersama (base64 di repo) supaya tanda tangan APK sama di
 // setiap build CI. Tanpa ini, runner GitHub membuat kunci debug acak
 // tiap build dan Android menolak update menimpa versi sebelumnya
@@ -14,7 +16,7 @@ val debugKeystore = file("debug.keystore")
 val debugKeystoreB64 = file("debug.keystore.b64")
 if (!debugKeystore.exists() && debugKeystoreB64.exists()) {
     debugKeystore.writeBytes(
-        java.util.Base64.getMimeDecoder().decode(debugKeystoreB64.readText())
+        Base64.getMimeDecoder().decode(debugKeystoreB64.readText())
     )
 }
 
