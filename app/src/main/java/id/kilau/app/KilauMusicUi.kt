@@ -36,6 +36,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -404,6 +406,12 @@ private fun HomeTab(modifier: Modifier) {
 @Composable
 private fun SearchTab(q: String, onQ: (String) -> Unit, onSubmit: () -> Unit, modifier: Modifier) {
     val cur = MusicState.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    fun hideKeyboard() {
+        keyboard?.hide()
+        focusManager.clearFocus()
+    }
     Column(modifier) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -436,7 +444,7 @@ private fun SearchTab(q: String, onQ: (String) -> Unit, onSubmit: () -> Unit, mo
                     cursorColor = Gabsy.Accent2,
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
+                keyboardActions = KeyboardActions(onSearch = { hideKeyboard(); onSubmit() }),
                 modifier = Modifier.weight(1f),
             )
             Box(
@@ -444,7 +452,7 @@ private fun SearchTab(q: String, onQ: (String) -> Unit, onSubmit: () -> Unit, mo
                     .size(52.dp)
                     .clip(RoundedCornerShape(19.dp))
                     .background(Gabsy.AuroraDiagonal)
-                    .clickable(onClick = onSubmit),
+                    .clickable { hideKeyboard(); onSubmit() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Filled.Search, contentDescription = "Cari", tint = Gabsy.OnAurora)
@@ -478,7 +486,7 @@ private fun SearchTab(q: String, onQ: (String) -> Unit, onSubmit: () -> Unit, mo
         } else {
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 140.dp)) {
                 itemsIndexed(MusicState.results, key = { _, t -> t.id }) { _, t ->
-                    TrackRow(t, cur?.id == t.id) { MusicState.playTrack(t) }
+                    TrackRow(t, cur?.id == t.id) { hideKeyboard(); MusicState.playTrack(t) }
                 }
                 item { Credit() }
             }

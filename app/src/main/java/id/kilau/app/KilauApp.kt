@@ -46,6 +46,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -316,6 +317,10 @@ fun KilauApp() {
     KilauTheme {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             var tab by remember { mutableIntStateOf(0) }
+            // Aplikasi dibuka ulang (mis. setelah dihapus dari daftar
+            // aplikasi terakhir): Now Playing tidak boleh tertinggal
+            // terbuka, karena itu menyembunyikan navbar tanpa jalan keluar.
+            LaunchedEffect(Unit) { MusicState.nowPlayingOpen = false }
              Box(Modifier.fillMaxSize().imePadding()) {
                 // Pemutar YouTube (WebView 1dp) di-host DI ATAS semua tab:
                 // pindah tab tidak lagi membongkar WebView-nya, jadi musik

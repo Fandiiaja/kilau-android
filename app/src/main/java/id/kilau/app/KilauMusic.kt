@@ -378,7 +378,32 @@ private fun lookup(t: Track, durS: Double): Triple<List<LyricLine>, String, Stri
     if (a != null && a.first.isNotEmpty()) return a
     val b = runCatching { lookupBetterLyricsKugou(t, durS) }.getOrNull()
     if (b != null) return b
+    if (a != null && a.second.isNotBlank()) return a
+    val c = runCatching { lookupLyricsOvh(t) }.getOrNull()
+    if (c != null) return c
     return a ?: Triple(emptyList(), "", "Lirik tidak ditemukan di semua sumber.")
+}
+
+// Cadangan lirik polos dari lyrics.ovh (tanpa kunci API).
+private fun lookupLyricsOvh(t: Track): Triple<List<LyricLine>, String, String>? {
+    val (title, artist) = parsedTitleArtist(t)
+    if (title.isBlank()) return null
+    val artists = listOf(artist, cleanArtist(t.channel))
+        .map { it.trim() }.filter { it.isNotBlank() }.distinct()
+    for (a in artists) {
+        val url = "https://api.lyrics.ovh/v1/" +
+            URLEncoder.encode(a, "UTF-8").replace("+", "%20") + "/" +
+            URLEncoder.encode(title, "UTF-8").replace("+", "%20")
+        val body = runCatching {
+            httpGet(url, "Gabsy/1.0 (github.com/Fandiiaja/kilau-android)")
+        }.getOrNull() ?: continue
+        val plain = runCatching { JSONObject(body).str("lyrics") }.getOrDefault("")
+            .replace("\r\n", "\n").trim()
+        if (plain.length > 80) {
+            return Triple(emptyList(), plain, "Sumber lirik: lyrics.ovh")
+        }
+    }
+    return null
 }
 
 private fun lookupLrclib(t: Track, durS: Double): Triple<List<LyricLine>, String, String> {
@@ -402,6 +427,42 @@ private fun lookupLrclib(t: Track, durS: Double): Triple<List<LyricLine>, String
     // nama artis dari channel tidak cocok dengan data LRCLIB.
     urls += "https://lrclib.net/api/search?track_name=" + URLEncoder.encode(title, "UTF-8")
     urls += "https://lrclib.net/api/search?q=" + URLEncoder.encode(title, "UTF-8")
+
+    // Endpoint exact-match LRCLIB dulu: judul + artis (+durasi) persis.
+    if (artist.isNotBlank()) {
+        val exactUrls = ArrayList<String>()
+        if (durS > 0) {
+            exactUrls += "https://lrclib.net/api/get?track_name=" +
+                URLEncoder.encode(title, "UTF-8") +
+                "&artist_name=" + URLEncoder.encode(artist, "UTF-8") +
+                "&duration=" + Math.round(durS)
+        }
+        exactUrls += "https://lrclib.net/api/get?track_name=" +
+            URLEncoder.encode(title, "UTF-8") +
+            "&artist_name=" + URLEncoder.encode(artist, "UTF-8")
+        for (url in exactUrls) {
+            val body = runCatching {
+                httpGet(url, "Gabsy/1.0 (github.com/Fandiiaja/kilau-android)")
+            }.getOrNull() ?: continue
+            val o = runCatching { JSONObject(body) }.getOrNull() ?: continue
+            if (o.str("trackName").isBlank() || o.optBoolean("instrumental", false)) continue
+            val titleSim = maxOf(
+                tokenSimilarity(o.str("trackName"), title),
+                tokenSimilarity(o.str("trackName"), fullTitle),
+            )
+            if (titleSim < 0.60) continue
+            val synced = parseLrc(o.str("syncedLyrics"))
+            if (synced.isNotEmpty() && syncedLooksValid(synced, durS)) {
+                var plain = o.str("plainLyrics")
+                if (plain.isBlank()) plain = synced.joinToString("\n") { it.text }
+                return Triple(synced, plain, "")
+            }
+            val plain = o.str("plainLyrics")
+            if (plain.isNotBlank()) {
+                return Triple(emptyList(), plain, "Sumber lirik: LRCLIB")
+            }
+        }
+    }
 
     val seen = HashSet<String>()
     val candidates = ArrayList<LyricCandidate>()
@@ -498,7 +559,7 @@ private fun lookupLrclib(t: Track, durS: Double): Triple<List<LyricLine>, String
     // Cadangan: lirik polos hanya bila judul + artis cukup yakin,
     // tanpa sinkronisasi yang bisa meleset dari suara.
     val plainBest = ranked.firstOrNull {
-        it.titleSim >= 0.70 && (it.artistSim >= 0.25 || it.titleSim >= 0.92)
+        it.titleSim >= 0.60 && (it.artistSim >= 0.20 || it.titleSim >= 0.85)
     }
     if (plainBest != null) {
         var plain = plainBest.json.str("plainLyrics")
@@ -535,11 +596,11 @@ object LyricsState {
         fetchedWithDuration = false
     }
 
-    suspend fun fetch(t: Track, durS: Double) {
+    suspend fun fetch(t: Track, durS: Double, force: Boolean = false) {
         // Sudah dimuat dengan durasi yang diketahui: tidak perlu ulang.
         // Kalau muatan pertama terjadi sebelum durasi diketahui, muat
         // ulang sekali setelah durasi ada supaya pencocokan akurat.
-        if (fetchedForId == t.id && fetchedWithDuration) return
+        if (!force && fetchedForId == t.id && fetchedWithDuration) return
         if (fetchedForId != t.id) {
             MusicState.lyricOffsetMs = MusicState.lyricOffsetFor(t.id)
             synced = emptyList()
