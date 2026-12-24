@@ -339,7 +339,7 @@ fun KilauApp() {
                 ) {
                     NavBar(tab, { tab = it; PeopleUi.closeAll() })
                 }
-CommentSheetHost(); ShareHost(); ChatHost(); UpdateHost()
+CommentSheetHost(); ShareHost(); ChatHost() // UpdateHost di AuthGate, tampil juga di login/verifikasi
             }
         }
     }

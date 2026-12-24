@@ -50,6 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -87,19 +88,32 @@ fun AuthGate() {
         onDispose { auth.removeAuthStateListener(listener) }
     }
     val current = user
-    when {
-        current == null -> AuthScreen()
-        // Akun baru wajib verifikasi email dulu: memastikan email yang
-        // didaftarkan benar-benar milik pengguna, jadi tautan lupa kata
-        // sandi nanti sampai ke kotak masuk yang benar.
-        !current.isEmailVerified -> VerifyEmailScreen(
-            email = current.email.orEmpty(),
-            onVerified = {
-                user = auth.currentUser
-                verifiedTick++
-            },
-        )
-        else -> KilauApp()
+    // Lewati verifikasi hanya untuk sesi ini: pengguna tidak terkunci
+    // di luar aplikasi bila email verifikasi terlambat/tidak sampai,
+    // dan layar verifikasi tampil lagi pada pembukaan aplikasi berikutnya.
+    var skipVerify by remember(current?.uid) { mutableStateOf(false) }
+    KilauTheme {
+        Box(Modifier.fillMaxSize()) {
+            when {
+                current == null -> AuthScreen()
+                // Akun baru wajib verifikasi email: memastikan email yang
+                // didaftarkan benar-benar milik pengguna, jadi tautan lupa
+                // kata sandi nanti sampai ke kotak masuk yang benar.
+                !current.isEmailVerified && !skipVerify -> VerifyEmailScreen(
+                    email = current.email.orEmpty(),
+                    onVerified = {
+                        user = auth.currentUser
+                        verifiedTick++
+                    },
+                    onSkip = { skipVerify = true },
+                )
+                else -> KilauApp()
+            }
+            // Dialog OTA harus tetap bisa muncul di layar login/verifikasi,
+            // bukan hanya setelah masuk aplikasi. Kalau tidak, pengguna yang
+            // terkunci di verifikasi tidak bisa menerima perbaikan lewat OTA.
+            UpdateHost()
+        }
     }
 }
 
@@ -120,10 +134,11 @@ private fun authFieldColors() = OutlinedTextFieldDefaults.colors(
 // Pengguna klik tautan di email, kembali ke aplikasi, lalu ketuk
 // "Sudah verifikasi, periksa lagi" (status dimuat ulang dari server).
 @Composable
-fun VerifyEmailScreen(email: String, onVerified: () -> Unit) {
+fun VerifyEmailScreen(email: String, onVerified: () -> Unit, onSkip: () -> Unit) {
     KilauTheme {
         Surface(Modifier.fillMaxSize(), color = Gabsy.Bg) {
             val scope = rememberCoroutineScope()
+            val ctx = LocalContext.current
             var busy by remember { mutableStateOf(false) }
             var resendBusy by remember { mutableStateOf(false) }
             var cooldown by remember { mutableStateOf(0) }
@@ -184,6 +199,23 @@ fun VerifyEmailScreen(email: String, onVerified: () -> Unit) {
                 }
             }
 
+            // Kirim otomatis sekali saat layar verifikasi dibuka, termasuk
+            // untuk akun lama yang dibuat sebelum fitur verifikasi ada.
+            // Dicatat per email supaya tidak spam tiap layar dibuka ulang.
+            LaunchedEffect(email) {
+                val prefs = ctx.getSharedPreferences("kilau_verify", android.content.Context.MODE_PRIVATE)
+                val key = "sent_" + email.lowercase()
+                val last = prefs.getLong(key, 0L)
+                val now = System.currentTimeMillis()
+                if (email.isNotBlank() && now - last > 60_000L) {
+                    prefs.edit().putLong(key, now).apply()
+                    resend()
+                } else if (email.isNotBlank()) {
+                    val remain = ((60_000L - (now - last)) / 1000L).toInt().coerceAtLeast(0)
+                    if (remain > 0) cooldown = remain
+                }
+            }
+
             BoxWithConstraints(
                 Modifier.fillMaxSize().background(Gabsy.PageBrush).systemBarsPadding().imePadding(),
             ) {
@@ -237,8 +269,9 @@ fun VerifyEmailScreen(email: String, onVerified: () -> Unit) {
                             modifier = Modifier.padding(top = 3.dp),
                         )
                         Text(
-                            "Buka email itu, ketuk tautan verifikasinya, lalu kembali ke sini. " +
-                                "Verifikasi ini memastikan lupa kata sandi bisa bekerja ke email yang benar.",
+                            "Buka email dari noreply@kilau-fc08f.firebaseapp.com, ketuk tautan " +
+                                "verifikasinya, lalu kembali ke sini. Kalau tidak terlihat, cek " +
+                                "folder Spam/Promosi dan cari kata \"verifikasi\".",
                             color = Gabsy.Mute,
                             fontSize = 13.sp,
                             lineHeight = 20.sp,
@@ -311,12 +344,30 @@ fun VerifyEmailScreen(email: String, onVerified: () -> Unit) {
                             )
                         }
                         TextButton(
+                            onClick = onSkip,
+                            enabled = !busy && !resendBusy,
+                            modifier = Modifier.padding(top = 10.dp),
+                        ) {
+                            Text(
+                                "Masuk dulu, verifikasi nanti",
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        Text(
+                            "Kamu akan diingatkan lagi lain kali. Verifikasi tetap " +
+                                "disarankan supaya lupa kata sandi aman.",
+                            color = Gabsy.Mute,
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        )
+                        TextButton(
                             onClick = {
                                 MusicState.stopAll()
                                 Firebase.auth.signOut()
                             },
                             enabled = !busy && !resendBusy,
-                            modifier = Modifier.padding(top = 8.dp),
+                            modifier = Modifier.padding(top = 4.dp),
                         ) {
                             Text("Keluar / pakai akun lain")
                         }
@@ -453,12 +504,9 @@ fun AuthScreen() {
                             withContext(NonCancellable) {
                                 a.createUserWithEmailAndPassword(mail, pass).await()
                                 accountCreated = true
-                                // Kirim tautan verifikasi ke email pendaftar.
-                                // Kalau pengiriman gagal sesaat, layar
-                                // verifikasi menyediakan tombol kirim ulang.
-                                runCatching {
-                                    a.currentUser?.sendEmailVerification()?.await()
-                                }
+                                // Tautan verifikasi dikirim otomatis oleh
+                                // layar verifikasi yang tampil setelah ini,
+                                // supaya tidak terkirim dobel.
                                 val uid = a.currentUser?.uid.orEmpty()
                                 runCatching {
                                     a.currentUser?.updateProfile(
