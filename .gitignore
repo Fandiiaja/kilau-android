@@ -27,6 +27,13 @@ render.experimental.xml
 # Keystore files
 *.jks
 *.keystore
+# Pengecualian: kunci DEBUG bersama supaya tanda tangan APK konsisten
+# di setiap build CI dan OTA bisa memasang menimpa versi sebelumnya.
+# Ini bukan kunci rilis Play Store; kunci rilis tetap rahasia dan
+# tidak boleh masuk repo.
+!app/debug.keystore
+# Bentuk base64-nya yang benar-benar masuk repo (didekode saat build):
+!app/debug.keystore.b64
 
 # Google Services (e.g. APIs or Firebase)
 google-services.json

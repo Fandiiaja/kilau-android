@@ -5,6 +5,19 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+// Kunci DEBUG bersama (base64 di repo) supaya tanda tangan APK sama di
+// setiap build CI. Tanpa ini, runner GitHub membuat kunci debug acak
+// tiap build dan Android menolak update menimpa versi sebelumnya
+// ("package conflicts"), sehingga OTA tidak bisa memasang.
+// Ini bukan kunci rilis Play Store.
+val debugKeystore = file("debug.keystore")
+val debugKeystoreB64 = file("debug.keystore.b64")
+if (!debugKeystore.exists() && debugKeystoreB64.exists()) {
+    debugKeystore.writeBytes(
+        java.util.Base64.getMimeDecoder().decode(debugKeystoreB64.readText())
+    )
+}
+
 val buildNo = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 0
 val ytKey = (project.findProperty("youtubeKey") as String?) ?: ""
 
