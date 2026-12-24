@@ -578,7 +578,7 @@ private fun playerStreamWithClient(
                 // "LOGIN_REQUIRED: Sign in to confirm..." — dipotong
                 // dan dibersihkan supaya muat di teks diagnostik.
                 val reason = playability?.optString("reason", "")
-                    ?.replace(Regex("\s+"), " ")?.trim()?.take(70).orEmpty()
+                    ?.replace(Regex("\\s+"), " ")?.trim()?.take(70).orEmpty()
                 val detail = listOf(status, reason)
                     .filter { it.isNotBlank() }.joinToString(": ")
                 return StreamResult(
