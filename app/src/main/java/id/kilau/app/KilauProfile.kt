@@ -401,7 +401,7 @@ private fun ProfileMain(uid: String, email: String, onSettings: () -> Unit, onEd
                         )
                         Text(
                             "Profil kamu",
-                            color = Color.White,
+                            color = Gabsy.OnAurora,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier
@@ -465,7 +465,7 @@ private fun ProfileMain(uid: String, email: String, onSettings: () -> Unit, onEd
                             .clickable(onClick = onEdit),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("Edit profil", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                        Text("Edit profil", color = Gabsy.OnAurora, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
                     }
                     OutlinedButton(
                         onClick = onSettings,
@@ -544,7 +544,7 @@ private fun ProfileMain(uid: String, email: String, onSettings: () -> Unit, onEd
                                 .background(Gabsy.AuroraDiagonal),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(KilauIcons.Add, null, Modifier.size(28.dp), tint = Color.White)
+                            Icon(KilauIcons.Add, null, Modifier.size(28.dp), tint = Gabsy.OnAurora)
                         }
                         Text(
                             "Belum ada postingan",

@@ -22,7 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
@@ -41,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,35 +64,26 @@ private fun fmtTime(ms: Long): String {
     return "%d:%02d".format(sec / 60, sec % 60)
 }
 
-// Warna dominan cover (rata-rata piksel), dibuat lebih gelap supaya teks tetap terbaca.
-private fun dominantColor(bmp: ImageBitmap): Color {
-    val b = bmp.asAndroidBitmap()
-    val stepX = maxOf(1, b.width / 16)
-    val stepY = maxOf(1, b.height / 16)
-    var r = 0L
-    var g = 0L
-    var bl = 0L
-    var n = 0L
-    var x = 0
-    while (x < b.width) {
-        var y = 0
-        while (y < b.height) {
-            val c = b.getPixel(x, y)
-            r += android.graphics.Color.red(c)
-            g += android.graphics.Color.green(c)
-            bl += android.graphics.Color.blue(c)
-            n++
-            y += stepY
-        }
-        x += stepX
+@Composable
+private fun GlassCircleButton(
+    description: String,
+    size: androidx.compose.ui.unit.Dp = 52.dp,
+    filled: Boolean = false,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(if (filled) Color.White else Color.White.copy(alpha = .13f))
+            .border(1.dp, Color.White.copy(alpha = .18f), CircleShape)
+            .semantics { contentDescription = description }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
     }
-    if (n == 0L) return Color(0xFF3A2A28)
-    val k = 0.55f
-    return Color(
-        (r.toFloat() / n) / 255f * k,
-        (g.toFloat() / n) / 255f * k,
-        (bl.toFloat() / n) / 255f * k,
-    )
 }
 
 @Composable
@@ -125,193 +119,289 @@ fun NowPlayingScreen() {
     LaunchedEffect(active, showLyrics) {
         if (showLyrics && active >= 0) listState.animateScrollToItem((active - 1).coerceAtLeast(0))
     }
+    val lyricPreview = when {
+        active >= 0 && lines.getOrNull(active)?.text?.isNotBlank() == true -> lines[active].text
+        LyricsState.plain.isNotBlank() -> LyricsState.plain.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+        else -> ""
+    }
 
     val next = MusicState.queue.getOrNull(MusicState.qIndex + 1)
     val nextThumb = rememberThumb(next?.thumb ?: "")
 
-    val tint = remember(thumb) { thumb?.let { dominantColor(it) } ?: Color(0xFF3A2A28) }
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(tint, Color(0xFF17102B), Color(0xFF070711)))),
-    ) {
-        // Latar glassy: cover HD diblur berat (Android 12+; di bawahnya
-        // ditampilkan diredupkan tanpa blur) + lapisan gelap.
+    // Layar penuh imersif hitam-putih glass: cover memenuhi layar,
+    // lalu memudar ke hitam pekat di bagian kontrol. Tidak ada kartu
+    // cover kecil di tengah, jadi tidak terasa sempit.
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (thumb != null) {
             Image(
                 bitmap = thumb,
-                contentDescription = null,
+                contentDescription = track.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .matchParentSize()
-                    .let { m -> if (Build.VERSION.SDK_INT >= 31) m.blur(64.dp) else m.alpha(.22f) },
+                    .let { m ->
+                        if (showLyrics && Build.VERSION.SDK_INT >= 31) m.blur(28.dp)
+                        else if (showLyrics) m.alpha(.45f)
+                        else m
+                    },
             )
+        } else {
             Box(
                 Modifier
                     .matchParentSize()
                     .background(
-                        Brush.verticalGradient(listOf(Color(0x66000000), Color(0xB3120B24), Color(0xF2070711)))
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF2A2A2A), Color(0xFF111111), Color.Black),
+                        ),
                     ),
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = .20f),
+                    modifier = Modifier.size(120.dp),
+                )
+            }
         }
+        // Gradasi atas untuk teks header dan gradasi bawah untuk kontrol.
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = .58f),
+                        .30f to Color.Transparent,
+                        .52f to Color.Transparent,
+                        .76f to Color.Black.copy(alpha = .88f),
+                        1f to Color.Black,
+                    ),
+                ),
+        )
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(
-                    start = 20.dp,
-                    end = 20.dp,
-                    top = 12.dp,
-                    bottom = 16.dp,
-                ),
+                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 14.dp),
         ) {
-            // Bar atas
+            // Header: sumber antrean di kiri, pill glass di kanan.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = .12f))
-                        .border(1.dp, Color.White.copy(alpha = .16f), CircleShape)
-                        .clickable { MusicState.nowPlayingOpen = false },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Filled.KeyboardArrowDown, contentDescription = "Tutup",
-                        tint = Color.White, modifier = Modifier.size(29.dp),
-                    )
-                }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
-                        "SEDANG DIPUTAR",
+                        "Lagu sekarang",
                         color = Color.White.copy(alpha = .72f),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.6.sp,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        track.channel,
+                        if (MusicState.queue.size > 1) {
+                            "Antrean ${MusicState.qIndex + 1} dari ${MusicState.queue.size}"
+                        } else {
+                            track.channel
+                        },
                         color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp,
+                        lineHeight = 23.sp,
+                        fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = .34f))
+                        .border(1.dp, Color.White.copy(alpha = .20f), RoundedCornerShape(50))
+                        .padding(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(if (showLyrics) Color.White else Color.Transparent)
+                            .clickable { showLyrics = !showLyrics },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "Aa",
+                            color = if (showLyrics) Color.Black else Color.White,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .clickable { showQueue = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.QueueMusic,
+                            contentDescription = "Antrian",
+                            tint = Color.White,
+                            modifier = Modifier.size(23.dp),
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .clickable { MusicState.nowPlayingOpen = false },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.KeyboardArrowDown,
+                            contentDescription = "Tutup",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                }
+            }
+
+            if (showLyrics) {
                 Box(
                     Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = .12f))
-                        .border(1.dp, Color.White.copy(alpha = .16f), CircleShape),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(vertical = 16.dp)
+                        .clip(RoundedCornerShape(30.dp))
+                        .background(Color.Black.copy(alpha = .52f))
+                        .border(1.dp, Color.White.copy(alpha = .15f), RoundedCornerShape(30.dp))
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
                 ) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "Lainnya", tint = Color.White)
+                    LyricsArea(
+                        lines = lines,
+                        plain = LyricsState.plain,
+                        note = LyricsState.note,
+                        loading = LyricsState.loading,
+                        active = active,
+                        listState = listState,
+                    )
                 }
+            } else {
+                // Area cover kosong: ketuk untuk membuka lirik.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clickable { showLyrics = true },
+                )
             }
 
-            Spacer(Modifier.height(10.dp))
-
-            // Kartu utama: cover atau lirik
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .aspectRatio(1f)
-                    .shadow(24.dp, RoundedCornerShape(30.dp), clip = false, spotColor = Gabsy.Accent2.copy(alpha = .45f))
-                    .clip(RoundedCornerShape(30.dp))
-                    .background(Color.White.copy(alpha = .08f))
-                    .border(1.dp, Color.White.copy(alpha = .18f), RoundedCornerShape(30.dp))
-                    .clickable { showLyrics = !showLyrics },
-                contentAlignment = Alignment.Center,
+            // Toggle Cover/Lirik berbentuk pill glass, seperti toggle
+            // Audio/Video pada referensi tetapi benar-benar berfungsi.
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
             ) {
-                if (!showLyrics) {
-                    if (thumb != null) {
-                        Image(
-                            bitmap = thumb,
-                            contentDescription = track.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(30.dp)),
-                        )
-                    } else {
-                        Box(
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.Black.copy(alpha = .46f))
+                        .border(1.dp, Color.White.copy(alpha = .18f), RoundedCornerShape(50))
+                        .padding(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf(false to "Cover", true to "Lirik").forEach { (lyrics, label) ->
+                        val selected = showLyrics == lyrics
+                        Row(
                             Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(30.dp))
-                                .background(Gabsy.AuroraDiagonal),
-                        )
-                    }
-                } else {
-                    Box(Modifier.fillMaxSize().padding(16.dp)) {
-                        LyricsArea(
-                            lines = lines,
-                            plain = LyricsState.plain,
-                            note = LyricsState.note,
-                            loading = LyricsState.loading,
-                            active = active,
-                            listState = listState,
-                        )
+                                .width(108.dp)
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (selected) Color.White.copy(alpha = .24f) else Color.Transparent)
+                                .clickable { showLyrics = lyrics },
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (lyrics) {
+                                Text(
+                                    "Aa",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 14.sp,
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Filled.PlayArrow,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            Text(
+                                label,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                modifier = Modifier.padding(start = 6.dp),
+                            )
+                        }
                     }
                 }
-            }
             }
 
             Spacer(Modifier.height(18.dp))
 
-            // Judul, artis, dan tombol Aa
+            // Judul, artis, pratinjau lirik aktif, dan shuffle.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).padding(end = 14.dp)) {
                     Text(
                         track.title,
                         color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 24.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 26.sp,
+                        lineHeight = 30.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         track.channel,
-                        color = Color.White.copy(alpha = .65f),
-                        fontSize = 15.sp,
+                        color = Color.White.copy(alpha = .66f),
+                        fontSize = 16.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp),
                     )
-                }
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (showLyrics) Gabsy.AuroraDiagonal
-                            else Brush.linearGradient(
-                                listOf(Color.White.copy(alpha = .14f), Color.White.copy(alpha = .14f)),
-                            ),
+                    if (lyricPreview.isNotBlank()) {
+                        Text(
+                            lyricPreview,
+                            color = Color.White.copy(alpha = .82f),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 7.dp),
                         )
-                        .border(1.dp, Color.White.copy(alpha = .18f), CircleShape)
-                        .clickable { showLyrics = !showLyrics },
-                    contentAlignment = Alignment.Center,
+                    }
+                }
+                GlassCircleButton(
+                    description = "Acak",
+                    size = 54.dp,
+                    filled = MusicState.shuffle,
+                    onClick = { MusicState.toggleShuffle() },
                 ) {
-                    Text(
-                        "Aa",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
+                    Icon(
+                        Icons.Filled.Shuffle,
+                        contentDescription = "Acak",
+                        tint = if (MusicState.shuffle) Color.Black else Color.White,
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
 
-            // Progres
+            // Progres putih tipis di atas hitam.
             val sliderValue = dragFrac ?: if (durMs > 0) (posMs.toFloat() / durMs).coerceIn(0f, 1f) else 0f
             Slider(
                 value = sliderValue,
@@ -323,47 +413,73 @@ fun NowPlayingScreen() {
                 enabled = durMs > 0,
                 colors = SliderDefaults.colors(
                     thumbColor = Color.White,
-                    activeTrackColor = Gabsy.Accent2,
-                    inactiveTrackColor = Color.White.copy(alpha = .25f),
+                    activeTrackColor = Color.White,
+                    inactiveTrackColor = Color.White.copy(alpha = .28f),
+                    disabledThumbColor = Color.White.copy(alpha = .55f),
+                    disabledActiveTrackColor = Color.White.copy(alpha = .55f),
+                    disabledInactiveTrackColor = Color.White.copy(alpha = .20f),
                 ),
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(fmtTime(posMs), color = Color.White.copy(alpha = .7f), fontSize = 12.sp)
-                Text("-" + fmtTime(durMs - posMs), color = Color.White.copy(alpha = .7f), fontSize = 12.sp)
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            // Kontrol
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (MusicState.shuffle) Gabsy.Accent.copy(alpha = .34f)
-                            else Color.White.copy(alpha = .10f),
-                        )
-                        .border(1.dp, Color.White.copy(alpha = .14f), CircleShape)
-                        .clickable { MusicState.toggleShuffle() },
-                    contentAlignment = Alignment.Center,
+                Text(
+                    fmtTime(posMs),
+                    color = Color.White.copy(alpha = .72f),
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    when (MusicState.pState) {
+                        1 -> "Memutar"
+                        3 -> "Memuat…"
+                        2 -> "Jeda"
+                        else -> "Siap"
+                    },
+                    color = Color.White.copy(alpha = .82f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = .12f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+                Text(
+                    "-" + fmtTime((durMs - posMs).coerceAtLeast(0)),
+                    color = Color.White.copy(alpha = .72f),
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // Kontrol utama: lirik, prev, play besar tanpa lingkaran,
+            // next, antrian dalam lingkaran putih.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GlassCircleButton(
+                    description = "Lirik",
+                    size = 54.dp,
+                    filled = showLyrics,
+                    onClick = { showLyrics = !showLyrics },
                 ) {
-                    Icon(
-                        Icons.Filled.Shuffle, contentDescription = "Acak",
-                        tint = if (MusicState.shuffle) Color.White else Color.White.copy(alpha = .55f),
-                        modifier = Modifier.size(25.dp),
+                    Text(
+                        "Aa",
+                        color = if (showLyrics) Color.Black else Color.White,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 16.sp,
                     )
                 }
                 Box(
                     Modifier
-                        .size(58.dp)
+                        .size(62.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = .10f))
-                        .border(1.dp, Color.White.copy(alpha = .14f), CircleShape)
                         .clickable { MusicState.prev() },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -371,16 +487,13 @@ fun NowPlayingScreen() {
                         Icons.Filled.SkipPrevious,
                         contentDescription = "Sebelumnya",
                         tint = Color.White,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(42.dp),
                     )
                 }
                 Box(
                     Modifier
-                        .size(78.dp)
-                        .shadow(18.dp, CircleShape, clip = false, spotColor = Gabsy.Accent2.copy(alpha = .65f))
+                        .size(84.dp)
                         .clip(CircleShape)
-                        .background(Gabsy.AuroraDiagonal)
-                        .border(1.dp, Color.White.copy(alpha = .28f), CircleShape)
                         .clickable { MusicState.togglePlay() },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -388,15 +501,13 @@ fun NowPlayingScreen() {
                         if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (isPlaying) "Jeda" else "Putar",
                         tint = Color.White,
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier.size(if (isPlaying) 62.dp else 72.dp),
                     )
                 }
                 Box(
                     Modifier
-                        .size(58.dp)
+                        .size(62.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = .10f))
-                        .border(1.dp, Color.White.copy(alpha = .14f), CircleShape)
                         .clickable { MusicState.next() },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -404,86 +515,136 @@ fun NowPlayingScreen() {
                         Icons.Filled.SkipNext,
                         contentDescription = "Berikutnya",
                         tint = Color.White,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(42.dp),
                     )
                 }
-                // Penyeimbang visual agar tombol play tetap di tengah.
-                Spacer(Modifier.size(52.dp))
+                GlassCircleButton(
+                    description = "Antrian",
+                    size = 56.dp,
+                    filled = true,
+                    onClick = { showQueue = true },
+                ) {
+                    Icon(
+                        Icons.Filled.QueueMusic,
+                        contentDescription = "Antrian",
+                        tint = Color.Black,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
             }
 
-            // Diagnostik mesin/alasan jeda otomatis, supaya pengguna
-            // bisa melihat (dan melaporkan) kenapa lagu berhenti —
-            // dulu hanya tampil di header halaman Musik.
+            // Diagnostik mesin/alasan jeda otomatis tetap ditampilkan
+            // kecil supaya masalah playback mudah dilaporkan.
             MusicState.diag?.let {
                 Text(
                     it,
-                    color = Color.White.copy(alpha = .55f),
-                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = .58f),
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 12.dp)
+                        .padding(top = 8.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = .08f))
-                        .border(1.dp, Color.White.copy(alpha = .10f), RoundedCornerShape(50))
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                        .background(Color.White.copy(alpha = .07f))
+                        .border(1.dp, Color.White.copy(alpha = .09f), RoundedCornerShape(50))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
 
             Spacer(Modifier.height(14.dp))
 
-            // Kartu "Setelah ini": dipencet untuk membuka antrian lagu.
-            if (next != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(Color.White.copy(alpha = .09f))
-                        .border(1.dp, Gabsy.Aurora, RoundedCornerShape(22.dp))
-                        .clickable { showQueue = true }
-                        .padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (nextThumb != null) {
-                        Image(
-                            bitmap = nextThumb,
+            // Bar "Setelah ini" glass di paling bawah.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color.White.copy(alpha = .10f))
+                    .border(1.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(24.dp))
+                    .clickable { showQueue = true }
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (nextThumb != null) {
+                    Image(
+                        bitmap = nextThumb,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(13.dp)),
+                    )
+                } else {
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(Color.White.copy(alpha = .14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.QueueMusic,
                             contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)),
-                        )
-                    } else {
-                        Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF333333)))
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Setelah ini", color = Color.White.copy(alpha = .6f), fontSize = 12.sp)
-                        Text(
-                            next.title,
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            tint = Color.White.copy(alpha = .75f),
+                            modifier = Modifier.size(23.dp),
                         )
                     }
+                }
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(
+                        if (next != null) "Setelah ini" else "Antrian",
+                        color = Color.White.copy(alpha = .62f),
+                        fontSize = 12.sp,
+                    )
+                    Text(
+                        next?.title ?: "Akhir antrean",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                Box(
+                    Modifier
+                        .width(1.dp)
+                        .height(34.dp)
+                        .background(Color.White.copy(alpha = .16f)),
+                )
+                Box(
+                    Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(if (MusicState.shuffle) Color.White else Color.Transparent)
+                        .clickable { MusicState.toggleShuffle() },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
                         Icons.Filled.Shuffle,
                         contentDescription = "Acak",
-                        tint = if (MusicState.shuffle) Color.White else Color.White.copy(alpha = .35f),
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { MusicState.toggleShuffle() }
-                            .padding(8.dp)
-                            .size(18.dp),
+                        tint = if (MusicState.shuffle) Color.Black else Color.White,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .clickable { showQueue = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.KeyboardArrowUp,
+                        contentDescription = "Buka antrian",
+                        tint = Color.White,
+                        modifier = Modifier.size(27.dp),
                     )
                 }
             }
         }
 
-        // Panel antrian lagu: muncul dari bawah saat kartu "Setelah ini"
-        // dipencet. Tap lagu = langsung lompat ke lagu itu.
+        // Panel antrian lagu hitam glass dari bawah.
         AnimatedVisibility(
             visible = showQueue,
             enter = slideInVertically { it } + fadeIn(),
@@ -492,7 +653,7 @@ fun NowPlayingScreen() {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color(0x99000000))
+                    .background(Color.Black.copy(alpha = .62f))
                     .clickable { showQueue = false },
             ) {
                 Column(
@@ -501,8 +662,12 @@ fun NowPlayingScreen() {
                         .fillMaxWidth()
                         .fillMaxHeight(0.78f)
                         .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
-                        .background(Color(0xFF141422))
-                        .border(1.dp, Color.White.copy(alpha = .10f), RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)),
+                        .background(Color(0xFF101010))
+                        .border(
+                            1.dp,
+                            Color.White.copy(alpha = .13f),
+                            RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+                        ),
                 ) {
                     Box(
                         Modifier
@@ -511,7 +676,7 @@ fun NowPlayingScreen() {
                             .width(42.dp)
                             .height(5.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(Gabsy.Aurora),
+                            .background(Color.White.copy(alpha = .38f)),
                     )
                     Row(
                         Modifier
@@ -520,63 +685,80 @@ fun NowPlayingScreen() {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("Antrian", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                            Text("Antrian", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
                             Text(
                                 "${MusicState.queue.size} lagu • lanjut otomatis satu vibe",
-                                color = Color.White.copy(alpha = .5f), fontSize = 12.sp,
+                                color = Color.White.copy(alpha = .55f),
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(top = 2.dp),
                             )
                         }
                         IconButton(onClick = { showQueue = false }) {
                             Icon(Icons.Filled.Close, contentDescription = "Tutup", tint = Color.White)
                         }
                     }
-                    LazyColumn(Modifier.weight(1f)) {
+                    LazyColumn(
+                        Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
                         itemsIndexed(MusicState.queue, key = { i, t -> "$i-${t.id}" }) { i, t ->
                             val isCur = i == MusicState.qIndex
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .background(if (isCur) Gabsy.Accent.copy(alpha = .20f) else Color.Transparent)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(if (isCur) Color.White.copy(alpha = .12f) else Color.Transparent)
                                     .clickable {
                                         showQueue = false
                                         MusicState.play(MusicState.queue, i)
                                     }
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 val bmp = rememberThumb(t.thumb)
                                 if (bmp != null) {
                                     Image(
-                                        bitmap = bmp, contentDescription = null,
+                                        bitmap = bmp,
+                                        contentDescription = null,
                                         contentScale = ContentScale.Crop,
-                                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
+                                        modifier = Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)),
                                     )
                                 } else {
-                                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF333333)))
+                                    Box(
+                                        Modifier
+                                            .size(46.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color(0xFF262626)),
+                                    )
                                 }
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
                                     Text(
                                         t.title,
-                                        color = if (isCur) Color.White else Color.White.copy(alpha = .85f),
-                                        fontWeight = if (isCur) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        color = Color.White,
+                                        fontWeight = if (isCur) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         t.channel,
-                                        color = Color.White.copy(alpha = .5f),
-                                        fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        color = Color.White.copy(alpha = .55f),
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(top = 2.dp),
                                     )
                                 }
                                 if (isCur) {
                                     Text(
                                         "Sekarang",
-                                        color = Color.White,
+                                        color = Color.Black,
                                         fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(50))
-                                            .background(Gabsy.Aurora)
+                                            .background(Color.White)
                                             .padding(horizontal = 8.dp, vertical = 4.dp),
                                     )
                                 }

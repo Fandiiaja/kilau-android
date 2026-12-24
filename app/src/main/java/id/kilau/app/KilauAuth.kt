@@ -338,7 +338,7 @@ fun AuthScreen() {
                                 .background(Gabsy.AuroraDiagonal),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("g", color = Color.White, fontWeight = FontWeight.Black, fontSize = 42.sp)
+                            Text("g", color = Gabsy.OnAurora, fontWeight = FontWeight.Black, fontSize = 42.sp)
                         }
                         Text(
                             "gabsy",
@@ -449,7 +449,7 @@ fun AuthScreen() {
                             if (busy) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(22.dp),
-                                    color = Color.White, strokeWidth = 2.dp,
+                                    color = Gabsy.Bg, strokeWidth = 2.dp,
                                 )
                             } else {
                                 Text(

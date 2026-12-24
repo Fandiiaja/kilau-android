@@ -175,7 +175,7 @@ private fun RoomRow(r: RoomInfo) {
                 if (r.type == "group") {
                     Text(
                         "Grup",
-                        color = Color.White,
+                        color = Gabsy.OnAurora,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier
@@ -236,7 +236,7 @@ fun ChatListScreen() {
                     .clickable { ChatUi.newChat = true },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(KilauIcons.Add, "Chat baru", Modifier.size(25.dp), tint = Color.White)
+                Icon(KilauIcons.Add, "Chat baru", Modifier.size(25.dp), tint = Gabsy.OnAurora)
             }
         }
         val list = rooms
@@ -260,7 +260,7 @@ fun ChatListScreen() {
                             .background(Gabsy.AuroraDiagonal),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(KilauIcons.Comment, null, Modifier.size(31.dp), tint = Color.White)
+                        Icon(KilauIcons.Comment, null, Modifier.size(31.dp), tint = Gabsy.OnAurora)
                     }
                     Text(
                         "Belum ada chat",
@@ -349,7 +349,7 @@ fun NewChatScreen() {
                             .background(Gabsy.AuroraDiagonal),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(KilauIcons.Search, null, Modifier.size(30.dp), tint = Color.White)
+                        Icon(KilauIcons.Search, null, Modifier.size(30.dp), tint = Gabsy.OnAurora)
                     }
                     Text(
                         "Belum mengikuti siapa pun",
@@ -449,7 +449,7 @@ fun NewChatScreen() {
                             contentAlignment = Alignment.Center,
                         ) {
                             if (on) {
-                                Text("✓", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                                Text("✓", color = Gabsy.OnAurora, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
                             }
                         }
                     }

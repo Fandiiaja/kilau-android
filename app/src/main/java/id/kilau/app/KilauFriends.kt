@@ -251,7 +251,7 @@ fun FollowButton(other: String, modifier: Modifier = Modifier) {
                 on -> "Mengikuti"
                 else -> "Ikuti"
             },
-            color = if (on) Gabsy.Ink else Color.White,
+            color = if (on) Gabsy.Ink else Gabsy.OnAurora,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 13.sp,
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -384,7 +384,7 @@ fun FindScreen() {
                             .background(Gabsy.AuroraDiagonal),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(KilauIcons.Search, null, Modifier.size(29.dp), tint = Color.White)
+                        Icon(KilauIcons.Search, null, Modifier.size(29.dp), tint = Gabsy.OnAurora)
                     }
                     Text(
                         if (q.isBlank()) "Belum ada pengguna lain" else "Tidak ada yang cocok",
@@ -479,7 +479,7 @@ fun OtherProfile(uid: String) {
                         )
                         Text(
                             if (uid == me) "Profil kamu" else "Pengguna gabsy",
-                            color = Color.White,
+                            color = Gabsy.OnAurora,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier
@@ -557,7 +557,7 @@ fun OtherProfile(uid: String) {
                                 .background(Gabsy.AuroraDiagonal),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(KilauIcons.Home, null, Modifier.size(28.dp), tint = Color.White)
+                            Icon(KilauIcons.Home, null, Modifier.size(28.dp), tint = Gabsy.OnAurora)
                         }
                         Text(
                             "Belum ada postingan",

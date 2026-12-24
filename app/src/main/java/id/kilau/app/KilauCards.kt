@@ -128,7 +128,7 @@ private fun PostPhoto(bmp: ImageBitmap?, burst: Boolean, onDoubleTap: () -> Unit
                     .background(Gabsy.AuroraDiagonal),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(KilauIcons.HeartFilled, null, Modifier.size(64.dp), tint = Color.White)
+                Icon(KilauIcons.HeartFilled, null, Modifier.size(64.dp), tint = Gabsy.OnAurora)
             }
         }
     }

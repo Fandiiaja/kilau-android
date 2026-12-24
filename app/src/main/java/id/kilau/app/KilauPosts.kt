@@ -191,7 +191,7 @@ private fun FeedMessage(text: String) {
                     .background(Gabsy.AuroraDiagonal),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(KilauIcons.Home, null, Modifier.size(28.dp), tint = Color.White)
+                Icon(KilauIcons.Home, null, Modifier.size(28.dp), tint = Gabsy.OnAurora)
             }
             Text(
                 text,
@@ -301,7 +301,7 @@ private fun FeedPostCard(p: FeedPost) {
                     .size(26.dp)
                     .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
                     .clickable { liked = !liked },
-                tint = if (liked) Color(0xFFFF2D55) else ink,
+                tint = ink,
             )
             Icon(KilauIcons.Comment, "Komentar", Modifier.size(26.dp))
             Icon(KilauIcons.Share, "Bagikan", Modifier.size(26.dp))

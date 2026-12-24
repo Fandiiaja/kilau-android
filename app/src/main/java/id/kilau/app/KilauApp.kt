@@ -101,29 +101,39 @@ object ThemeSettings {
 object Gabsy {
     var dark by mutableStateOf(true)
 
-    // Identitas visual "Kilau Aurora": latar tinta keunguan, panel kaca,
-    // dan aksen violet -> pink -> cyan. Warna dasar tetap tenang supaya
-    // foto, cover lagu, dan teks yang jadi pusat perhatian.
-    val Bg: Color get() = if (dark) Color(0xFF070711) else Color(0xFFF7F5FF)
-    val Panel: Color get() = if (dark) Color(0xFF151522) else Color(0xFFFFFFFF)
-    val Raised: Color get() = if (dark) Color(0xFF24243A) else Color(0xFFECE8FF)
-    val Line: Color get() = if (dark) Color(0xFF2B2B42) else Color(0xFFE2DCF5)
-    val Edge: Color get() = if (dark) Color.White.copy(alpha = .10f) else Color(0xFF7C3AED).copy(alpha = .12f)
-    val Ink: Color get() = if (dark) Color(0xFFF7F5FF) else Color(0xFF171321)
-    val Mute: Color get() = if (dark) Color(0xFFA7A3B8) else Color(0xFF6F6882)
-    val Accent: Color get() = if (dark) Color(0xFF8B5CF6) else Color(0xFF7C3AED)
-    val Accent2: Color get() = if (dark) Color(0xFFEC4899) else Color(0xFFDB2777)
-    val Accent3: Color get() = if (dark) Color(0xFF22D3EE) else Color(0xFF0891B2)
-    val Like = Color(0xFFFF3B5C)
+    // Identitas visual hitam-putih "glass": latar hitam/putih bersih,
+    // panel kaca netral, teks kontras tinggi, dan gradasi hanya dari
+    // putih ke abu-abu (gelap) atau hitam ke abu-abu (terang).
+    // Warna hanya datang dari foto/cover pengguna, bukan dari UI.
+    val Bg: Color get() = if (dark) Color(0xFF050505) else Color(0xFFF5F5F5)
+    val Panel: Color get() = if (dark) Color(0xFF141414) else Color(0xFFFFFFFF)
+    val Raised: Color get() = if (dark) Color(0xFF242424) else Color(0xFFE8E8E8)
+    val Line: Color get() = if (dark) Color(0xFF2B2B2B) else Color(0xFFDEDEDE)
+    val Edge: Color get() = if (dark) Color.White.copy(alpha = .13f) else Color.Black.copy(alpha = .10f)
+    val Ink: Color get() = if (dark) Color(0xFFFFFFFF) else Color(0xFF0A0A0A)
+    val Mute: Color get() = if (dark) Color(0xFFA8A8A8) else Color(0xFF666666)
+    val Accent: Color get() = if (dark) Color(0xFFFFFFFF) else Color(0xFF0A0A0A)
+    val Accent2: Color get() = if (dark) Color(0xFFD9D9D9) else Color(0xFF333333)
+    val Accent3: Color get() = if (dark) Color(0xFF8F8F8F) else Color(0xFF737373)
+    val Like: Color get() = Ink
 
+    // Gradasi tombol utama: terang di tema gelap, gelap di tema terang.
+    // Teks/ikon di atasnya selalu memakai OnAurora supaya kontras.
     val Aurora: Brush
-        get() = Brush.horizontalGradient(listOf(Accent, Accent2, Accent3))
+        get() = Brush.horizontalGradient(
+            if (dark) listOf(Color.White, Color(0xFFD9D9D9), Color(0xFFA8A8A8))
+            else listOf(Color.Black, Color(0xFF262626), Color(0xFF525252)),
+        )
     val AuroraDiagonal: Brush
-        get() = Brush.linearGradient(listOf(Accent, Accent2, Accent3))
+        get() = Brush.linearGradient(
+            if (dark) listOf(Color.White, Color(0xFFD9D9D9), Color(0xFF9A9A9A))
+            else listOf(Color.Black, Color(0xFF262626), Color(0xFF525252)),
+        )
+    val OnAurora: Color get() = if (dark) Color.Black else Color.White
     val PageBrush: Brush
         get() = Brush.verticalGradient(
-            if (dark) listOf(Color(0xFF100D24), Bg, Color(0xFF090914))
-            else listOf(Color(0xFFEEE9FF), Bg, Color(0xFFFFF7FB)),
+            if (dark) listOf(Color(0xFF111111), Bg, Color.Black)
+            else listOf(Color.White, Bg, Color(0xFFEBEBEB)),
         )
 }
 
@@ -145,11 +155,11 @@ fun KilauTheme(content: @Composable () -> Unit) {
         activity?.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
     }
     val scheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(
-        primary = Gabsy.Accent, onPrimary = Color.White,
+        primary = Gabsy.Accent, onPrimary = Gabsy.Bg,
         primaryContainer = Gabsy.Raised, onPrimaryContainer = Gabsy.Ink,
-        secondary = Gabsy.Accent2, onSecondary = Color.White,
+        secondary = Gabsy.Accent2, onSecondary = Gabsy.Bg,
         secondaryContainer = Gabsy.Raised, onSecondaryContainer = Gabsy.Ink,
-        tertiary = Gabsy.Accent3, onTertiary = Color.White,
+        tertiary = Gabsy.Accent3, onTertiary = Gabsy.Bg,
         tertiaryContainer = Gabsy.Raised, onTertiaryContainer = Gabsy.Ink,
         background = Gabsy.Bg, onBackground = Gabsy.Ink,
         surface = Gabsy.Panel, onSurface = Gabsy.Ink,
@@ -232,7 +242,7 @@ fun AuroraBackground(content: @Composable () -> Unit) {
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        listOf(Gabsy.Accent.copy(alpha = if (Gabsy.dark) .30f else .18f), Color.Transparent),
+                        listOf(Gabsy.Accent.copy(alpha = if (Gabsy.dark) .10f else .06f), Color.Transparent),
                     ),
                 ),
         )
@@ -244,7 +254,7 @@ fun AuroraBackground(content: @Composable () -> Unit) {
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        listOf(Gabsy.Accent2.copy(alpha = if (Gabsy.dark) .18f else .12f), Color.Transparent),
+                        listOf(Gabsy.Accent2.copy(alpha = if (Gabsy.dark) .07f else .05f), Color.Transparent),
                     ),
                 ),
         )
@@ -263,7 +273,7 @@ fun Modifier.glassPanel(
         shape,
         clip = false,
         ambientColor = Color.Black.copy(alpha = if (Gabsy.dark) .55f else .16f),
-        spotColor = Gabsy.Accent.copy(alpha = if (Gabsy.dark) .28f else .16f),
+        spotColor = Gabsy.Accent.copy(alpha = if (Gabsy.dark) .16f else .12f),
     )
     .clip(shape)
     .background(Gabsy.Panel.copy(alpha = alpha))
@@ -392,7 +402,7 @@ fun NavBar(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier
                             .background(Gabsy.AuroraDiagonal),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(KilauIcons.Add, tabNames[i], Modifier.size(22.dp), tint = Color.White)
+                        Icon(KilauIcons.Add, tabNames[i], Modifier.size(22.dp), tint = Gabsy.OnAurora)
                     }
                     4 -> Box(
                         Modifier
@@ -487,7 +497,7 @@ private fun HeaderIconButton(
                     .padding(top = 9.dp, end = 10.dp)
                     .size(8.dp)
                     .clip(CircleShape)
-                    .background(Gabsy.Accent2)
+                    .background(Gabsy.Ink)
                     .border(1.5.dp, Gabsy.Panel, CircleShape),
             )
         }
@@ -507,7 +517,7 @@ fun Header() {
                 .background(Gabsy.AuroraDiagonal),
             contentAlignment = Alignment.Center,
         ) {
-            Text("g", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 25.sp)
+            Text("g", color = Gabsy.OnAurora, fontWeight = FontWeight.ExtraBold, fontSize = 25.sp)
         }
         Column(Modifier.padding(start = 11.dp).weight(1f)) {
             Text(
@@ -529,14 +539,25 @@ fun Header() {
 fun Avatar(name: String, color: Color, modifier: Modifier = Modifier) {
     // Avatar tanpa foto memakai pasangan warna aurora yang stabil dari
     // nama, jadi setiap orang mudah dikenali tanpa terasa acak tiap render.
-    val palettes = listOf(
-        listOf(Color(0xFF8B5CF6), Color(0xFFEC4899)),
-        listOf(Color(0xFFEC4899), Color(0xFFF59E0B)),
-        listOf(Color(0xFF06B6D4), Color(0xFF8B5CF6)),
-        listOf(Color(0xFF10B981), Color(0xFF06B6D4)),
-        listOf(Color(0xFFF97316), Color(0xFFEC4899)),
-        listOf(Color(0xFF6366F1), Color(0xFF06B6D4)),
-    )
+    val palettes = if (Gabsy.dark) {
+        listOf(
+            listOf(Color(0xFF3A3A3A), Color(0xFF171717)),
+            listOf(Color(0xFF2E2E2E), Color(0xFF101010)),
+            listOf(Color(0xFF454545), Color(0xFF1F1F1F)),
+            listOf(Color(0xFF262626), Color(0xFF0D0D0D)),
+            listOf(Color(0xFF383838), Color(0xFF202020)),
+            listOf(Color(0xFF303030), Color(0xFF141414)),
+        )
+    } else {
+        listOf(
+            listOf(Color(0xFFE7E7E7), Color(0xFFC9C9C9)),
+            listOf(Color(0xFFDEDEDE), Color(0xFFBBBBBB)),
+            listOf(Color(0xFFECECEC), Color(0xFFD2D2D2)),
+            listOf(Color(0xFFD8D8D8), Color(0xFFB5B5B5)),
+            listOf(Color(0xFFE2E2E2), Color(0xFFC2C2C2)),
+            listOf(Color(0xFFDCDCDC), Color(0xFFBDBDBD)),
+        )
+    }
     val colors = palettes[(name.hashCode().mod(palettes.size) + palettes.size) % palettes.size]
     Box(
         modifier
@@ -546,7 +567,7 @@ fun Avatar(name: String, color: Color, modifier: Modifier = Modifier) {
     ) {
         Text(
             name.trim().take(1).uppercase().ifBlank { "?" },
-            color = Color.White,
+            color = Gabsy.Ink,
             fontWeight = FontWeight.ExtraBold,
         )
     }
@@ -564,7 +585,7 @@ fun StoriesStrip() {
                 SolidColor(Gabsy.Line)
             } else {
                 Brush.sweepGradient(
-                    listOf(Gabsy.Accent3, Gabsy.Accent, Gabsy.Accent2, Color(0xFFF59E0B), Gabsy.Accent3),
+                    listOf(Gabsy.Accent3, Gabsy.Accent, Gabsy.Accent2, Gabsy.Mute, Gabsy.Accent3),
                 )
             }
             Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -586,7 +607,7 @@ fun StoriesStrip() {
                                 .border(2.dp, Gabsy.Bg, CircleShape),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(KilauIcons.Add, null, Modifier.size(13.dp), tint = Color.White)
+                            Icon(KilauIcons.Add, null, Modifier.size(13.dp), tint = Gabsy.OnAurora)
                         }
                     }
                 }

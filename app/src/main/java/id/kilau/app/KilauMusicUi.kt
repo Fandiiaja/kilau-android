@@ -89,7 +89,7 @@ private fun TrackRow(t: Track, selected: Boolean, onClick: () -> Unit) {
                         .background(Gabsy.Aurora)
                         .padding(horizontal = 7.dp, vertical = 3.dp),
                 ) {
-                    Text("Diputar", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("Diputar", color = Gabsy.OnAurora, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -122,7 +122,7 @@ private fun TrackRow(t: Track, selected: Boolean, onClick: () -> Unit) {
             Icon(
                 Icons.Filled.PlayArrow,
                 contentDescription = "Putar",
-                tint = if (selected) Color.White else Gabsy.Accent,
+                tint = if (selected) Gabsy.OnAurora else Gabsy.Accent,
                 modifier = Modifier.size(21.dp),
             )
         }
@@ -200,7 +200,7 @@ private fun TrackCard(t: Track, onClick: () -> Unit) {
                     .border(1.dp, Color.White.copy(alpha = .35f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.PlayArrow, "Putar", tint = Color.White, modifier = Modifier.size(19.dp))
+                Icon(Icons.Filled.PlayArrow, "Putar", tint = Gabsy.OnAurora, modifier = Modifier.size(19.dp))
             }
         }
         Text(
@@ -235,7 +235,7 @@ private fun HeroCard(s: Shelf) {
             .clip(RoundedCornerShape(30.dp))
             .background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF6D28D9), Color(0xFFDB2777), Color(0xFF0891B2)),
+                    listOf(Color(0xFF2B2B2B), Color(0xFF111111), Color(0xFF000000)),
                 ),
             )
             .border(1.dp, Color.White.copy(alpha = .22f), RoundedCornerShape(30.dp))
@@ -289,8 +289,8 @@ private fun HeroCard(s: Shelf) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Icon(Icons.Filled.PlayArrow, null, tint = Color(0xFF7C3AED), modifier = Modifier.size(18.dp))
-                Text("Putar mix", color = Color(0xFF7C3AED), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                Icon(Icons.Filled.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(18.dp))
+                Text("Putar mix", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
             }
         }
     }
@@ -360,7 +360,7 @@ private fun MusicEmptyState(text: String) {
                     .background(Gabsy.AuroraDiagonal),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(30.dp))
+                Icon(Icons.Filled.PlayArrow, null, tint = Gabsy.OnAurora, modifier = Modifier.size(30.dp))
             }
             Text(
                 text,
@@ -447,7 +447,7 @@ private fun SearchTab(q: String, onQ: (String) -> Unit, onSubmit: () -> Unit, mo
                     .clickable(onClick = onSubmit),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.Search, contentDescription = "Cari", tint = Color.White)
+                Icon(Icons.Filled.Search, contentDescription = "Cari", tint = Gabsy.OnAurora)
             }
         }
         Row(
@@ -519,7 +519,7 @@ private fun MiniPlayer() {
                         .background(Gabsy.AuroraDiagonal),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.PlayArrow, null, tint = Color.White)
+                    Icon(Icons.Filled.PlayArrow, null, tint = Gabsy.OnAurora)
                 }
             }
             Column(
@@ -604,7 +604,7 @@ private fun MiniPlayer() {
                     Icon(
                         if (tampilPause) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (tampilPause) "Jeda" else "Putar",
-                        tint = Color.White,
+                        tint = Gabsy.OnAurora,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -715,8 +715,8 @@ fun MusicScreen(onExit: () -> Unit = {}) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(Icons.Filled.Shuffle, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                Text("Acak", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                Icon(Icons.Filled.Shuffle, contentDescription = null, tint = Gabsy.OnAurora, modifier = Modifier.size(16.dp))
+                Text("Acak", color = Gabsy.OnAurora, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
             }
         }
         // Pemutar YouTube sudah di-host di KilauApp (di atas semua tab),

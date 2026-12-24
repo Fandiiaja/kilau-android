@@ -278,7 +278,7 @@ fun ChatRoomScreen(room: RoomInfo) {
                             .background(Gabsy.AuroraDiagonal),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(KilauIcons.Comment, null, Modifier.size(30.dp), tint = Color.White)
+                        Icon(KilauIcons.Comment, null, Modifier.size(30.dp), tint = Gabsy.OnAurora)
                     }
                     Text(
                         "Belum ada pesan",
@@ -367,7 +367,7 @@ fun ChatRoomScreen(room: RoomInfo) {
                 if (busy) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(19.dp),
-                        color = Color.White,
+                        color = Gabsy.OnAurora,
                         strokeWidth = 2.dp,
                     )
                 } else {
@@ -375,7 +375,7 @@ fun ChatRoomScreen(room: RoomInfo) {
                         Icons.Filled.Send,
                         "Kirim",
                         Modifier.size(20.dp),
-                        tint = if (text.isNotBlank()) Color.White else Gabsy.Mute,
+                        tint = if (text.isNotBlank()) Gabsy.OnAurora else Gabsy.Mute,
                     )
                 }
             }

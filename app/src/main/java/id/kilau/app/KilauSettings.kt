@@ -183,7 +183,7 @@ private fun ThemeChip(label: String, value: String, modifier: Modifier) {
     ) {
         Text(
             label,
-            color = if (on) Color.White else Gabsy.Ink,
+            color = if (on) Gabsy.OnAurora else Gabsy.Ink,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 14.sp,
         )
@@ -339,11 +339,27 @@ fun SettingsPage(onBack: () -> Unit, onEdit: () -> Unit) {
                 }
             }
         }
-        SectionLabel("TENTANG")
+        SectionLabel("PEMBARUAN OTA")
         SettingRow(
-            "Versi",
-            "Gabsy ${BuildConfig.VERSION_NAME} (build ${BuildConfig.BUILD_NUMBER}) — ketuk untuk cek pembaruan",
+            "Versi & pembaruan",
+            when {
+                UpdateState.downloading ->
+                    "Sedang mengunduh Gabsy ${UpdateState.latest} di dalam aplikasi…"
+                UpdateState.latestBuild > BuildConfig.BUILD_NUMBER ->
+                    "Gabsy ${UpdateState.latest} tersedia — ketuk untuk unduh & pasang tanpa membuka browser"
+                UpdateState.checking ->
+                    "Gabsy ${BuildConfig.VERSION_NAME} (build ${BuildConfig.BUILD_NUMBER}) — memeriksa pembaruan…"
+                UpdateState.checkError != null ->
+                    "Gabsy ${BuildConfig.VERSION_NAME} (build ${BuildConfig.BUILD_NUMBER}) — gagal memeriksa, ketuk untuk coba lagi"
+                UpdateState.latest.isNotBlank() ->
+                    "Gabsy ${BuildConfig.VERSION_NAME} (build ${BuildConfig.BUILD_NUMBER}) — sudah versi terbaru, ketuk untuk periksa lagi"
+                else ->
+                    "Gabsy ${BuildConfig.VERSION_NAME} (build ${BuildConfig.BUILD_NUMBER}) — ketuk untuk cek pembaruan"
+            },
         ) {
+            // Pemeriksaan manual selalu membuka lagi dialog OTA bila ada
+            // versi baru, walaupun sebelumnya pengguna memilih "Nanti".
+            UpdateState.dismissed = ""
             UpdateState.tick++
         }
         Spacer(Modifier.height(24.dp))
@@ -562,7 +578,7 @@ fun EditProfilePage(uid: String, onBack: () -> Unit) {
                 } else {
                     Text(
                         name.take(1).uppercase().ifBlank { "?" },
-                        color = Color.White,
+                        color = Gabsy.OnAurora,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 42.sp,
                     )

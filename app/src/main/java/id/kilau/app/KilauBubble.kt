@@ -79,7 +79,7 @@ fun BubbleV2(room: RoomInfo, all: List<Msg>, m: Msg, mine: Boolean, group: Boole
                     )
                     .border(
                         1.dp,
-                        if (mine) Color.White.copy(alpha = .16f) else Gabsy.Edge,
+                        if (mine) Gabsy.OnAurora.copy(alpha = .18f) else Gabsy.Edge,
                         if (mine) RoundedCornerShape(23.dp, 23.dp, 7.dp, 23.dp)
                         else RoundedCornerShape(23.dp, 23.dp, 23.dp, 7.dp),
                     )
@@ -89,12 +89,12 @@ fun BubbleV2(room: RoomInfo, all: List<Msg>, m: Msg, mine: Boolean, group: Boole
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
                 Column {
-                    Text(m.text, color = if (mine) Color.White else Gabsy.Ink, fontSize = 15.sp, lineHeight = 21.sp)
+                    Text(m.text, color = if (mine) Gabsy.OnAurora else Gabsy.Ink, fontSize = 15.sp, lineHeight = 21.sp)
                     // Jam di dalam gelembung, pojok bawah — gaya WhatsApp/Instagram.
                     Text(
                         m.time?.let { timeFmt2.format(it) } ?: "",
                         fontSize = 10.sp,
-                        color = if (mine) Color.White.copy(alpha = .72f) else Gabsy.Mute,
+                        color = if (mine) Gabsy.OnAurora.copy(alpha = .65f) else Gabsy.Mute,
                         modifier = Modifier.align(Alignment.End).padding(top = 2.dp),
                     )
                 }
