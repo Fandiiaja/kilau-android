@@ -81,9 +81,15 @@ import kotlinx.coroutines.tasks.await
 fun AuthGate() {
     val auth = remember { Firebase.auth }
     var user by remember { mutableStateOf(auth.currentUser) }
-    var verifiedTick by remember { mutableStateOf(0) }
+    // Status terverifikasi hasil reload() tidak memicu AuthStateListener,
+    // dan objek FirebaseUser-nya sama sehingga state tidak berubah.
+    // Bendera ini yang memindahkan layar setelah periksa berhasil.
+    var verifiedOverride by remember { mutableStateOf(false) }
     DisposableEffect(auth) {
-        val listener = FirebaseAuth.AuthStateListener { user = it.currentUser }
+        val listener = FirebaseAuth.AuthStateListener {
+            if (it.currentUser?.uid != user?.uid) verifiedOverride = false
+            user = it.currentUser
+        }
         auth.addAuthStateListener(listener)
         onDispose { auth.removeAuthStateListener(listener) }
     }
@@ -99,12 +105,9 @@ fun AuthGate() {
                 // Akun baru wajib verifikasi email: memastikan email yang
                 // didaftarkan benar-benar milik pengguna, jadi tautan lupa
                 // kata sandi nanti sampai ke kotak masuk yang benar.
-                !current.isEmailVerified && !skipVerify -> VerifyEmailScreen(
+                !current.isEmailVerified && !verifiedOverride && !skipVerify -> VerifyEmailScreen(
                     email = current.email.orEmpty(),
-                    onVerified = {
-                        user = auth.currentUser
-                        verifiedTick++
-                    },
+                    onVerified = { verifiedOverride = true },
                     onSkip = { skipVerify = true },
                 )
                 else -> KilauApp()
