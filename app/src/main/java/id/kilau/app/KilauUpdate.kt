@@ -30,6 +30,9 @@ import org.json.JSONObject
 object UpdateState {
     var tick by mutableIntStateOf(0)
     var latest by mutableStateOf("")
+    // Nomor build rilis terbaru (dari baris "build=" di catatan rilis).
+    // -1 kalau catatan rilis tidak memuatnya (rilis lama).
+    var latestBuild by mutableIntStateOf(-1)
     var notes by mutableStateOf("")
     var url by mutableStateOf("")
     var dismissed by mutableStateOf("")
@@ -61,7 +64,14 @@ private suspend fun fetchLatest() {
             if (c.responseCode == 200) {
                 val j = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
                 val body = j.optString("body")
-                val ver = Regex("version=([0-9]+(?:\\.[0-9]+)*)").find(body)?.groupValues?.get(1) ?: ""
+                // Catatan rilis menulis "build=<run_number>" dan
+                // "version=0.2.<run_number>". Baca dua-duanya: dulu app
+                // hanya membaca version= padahal workflow hanya menulis
+                // build=, jadi prompt update tidak pernah muncul dan
+                // perbaikan tidak pernah sampai ke HP.
+                val buildNo = Regex("(?m)^build=(\\d+)").find(body)?.groupValues?.get(1)?.toIntOrNull()
+                val ver = Regex("version=([0-9]+(?:\\.[0-9]+)*)").find(body)?.groupValues?.get(1)
+                    ?: buildNo?.let { "0.2.$it" } ?: ""
                 val assets = j.optJSONArray("assets")
                 val apk = if (assets != null && assets.length() > 0) {
                     assets.getJSONObject(0).optString("browser_download_url")
@@ -71,6 +81,7 @@ private suspend fun fetchLatest() {
                     .joinToString("\n").trim()
                 UpdateState.url = apk
                 UpdateState.latest = ver
+                UpdateState.latestBuild = buildNo ?: -1
             }
         } finally {
             c.disconnect()
@@ -83,8 +94,16 @@ fun UpdateHost() {
     LaunchedEffect(UpdateState.tick) { runCatching { fetchLatest() } }
     val ctx = LocalContext.current
     val current = BuildConfig.VERSION_NAME
-    val show = UpdateState.latest.isNotEmpty() &&
-        compareVersions(UpdateState.latest, current) > 0 &&
+    // Utamakan perbandingan nomor build (pasti naik tiap rilis);
+    // perbandingan versi teks hanya cadangan untuk rilis lama yang
+    // catatan rilisnya tidak memuat baris build=.
+    val newer = if (UpdateState.latestBuild >= 0) {
+        UpdateState.latestBuild > BuildConfig.BUILD_NUMBER
+    } else {
+        UpdateState.latest.isNotEmpty() && compareVersions(UpdateState.latest, current) > 0
+    }
+    val show = newer &&
+        UpdateState.latest.isNotEmpty() &&
         UpdateState.latest != UpdateState.dismissed
     val shape = RoundedCornerShape(18.dp)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

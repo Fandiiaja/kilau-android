@@ -94,7 +94,10 @@ private fun dominantColor(bmp: ImageBitmap): Color {
 @Composable
 fun NowPlayingScreen() {
     val track = MusicState.current ?: return
-    val thumb = rememberHdThumb(track.id)
+    // key(track.id): state cover dibuat ulang tiap ganti lagu, jadi
+    // cover lagu lama tidak pernah tertinggal di layar. fallbackUrl
+    // (thumb lagu) ditampilkan/diunduh duluan sambil versi HD dimuat.
+    val thumb = key(track.id) { rememberHdThumb(track.id, track.thumb) }
     val nowMs by produceState(System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()

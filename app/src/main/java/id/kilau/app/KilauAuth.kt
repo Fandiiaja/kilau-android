@@ -1,17 +1,24 @@
 package id.kilau.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
@@ -39,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -50,8 +58,13 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.auth
 import com.google.firebase.auth.userProfileChangeRequest
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.firestore
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 
 @Composable
@@ -66,8 +79,12 @@ fun AuthGate() {
     if (user == null) AuthScreen() else KilauApp()
 }
 
-private fun friendly(e: Exception): String = when {
-    e is FirebaseNetworkException -> "Tidak ada koneksi internet."
+// Pesan error ramah bahasa Indonesia untuk auth + Firestore.
+// Dipakai halaman login dan pengaturan (ubah kata sandi), supaya
+// pesan mentah bahasa Inggris dari Firebase tidak tampil ke pengguna.
+fun friendlyAuthError(e: Exception): String = when {
+    e is FirebaseNetworkException ->
+        "Tidak ada koneksi internet. Periksa jaringan lalu coba lagi."
     e is FirebaseAuthException -> when (e.errorCode) {
         "ERROR_INVALID_EMAIL" -> "Format email tidak valid."
         "ERROR_WEAK_PASSWORD" -> "Kata sandi terlalu lemah, minimal 6 karakter."
@@ -75,10 +92,31 @@ private fun friendly(e: Exception): String = when {
         "ERROR_INVALID_CREDENTIAL", "ERROR_WRONG_PASSWORD", "ERROR_USER_NOT_FOUND" ->
             "Email atau kata sandi salah."
         "ERROR_OPERATION_NOT_ALLOWED" -> "Login Email/Password belum diaktifkan di Firebase."
-        else -> "Gagal (${e.errorCode})."
+        "ERROR_TOO_MANY_REQUESTS" -> "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi."
+        "ERROR_USER_DISABLED" -> "Akun ini dinonaktifkan. Hubungi pengelola aplikasi."
+        "ERROR_NETWORK_REQUEST_FAILED" ->
+            "Tidak ada koneksi internet. Periksa jaringan lalu coba lagi."
+        else -> "Gagal (${e.errorCode}). Coba lagi sebentar lagi."
     }
-    else -> "Gagal: ${e.message}"
+    e is FirebaseFirestoreException -> when (e.code) {
+        FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+            "Akses ditolak server. Coba lagi sebentar lagi."
+        FirebaseFirestoreException.Code.UNAVAILABLE,
+        FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+            "Server sedang tidak terjangkau. Periksa koneksi lalu coba lagi."
+        FirebaseFirestoreException.Code.ALREADY_EXISTS ->
+            "Data sudah ada. Muat ulang lalu coba lagi."
+        else -> "Gagal menghubungi server. Coba lagi sebentar lagi."
+    }
+    hasCode(e, "USERNAME_TAKEN") -> "Username sudah dipakai. Pilih yang lain."
+    hasCode(e, "USERNAME_STOLEN") -> "Username baru saja diambil pengguna lain."
+    else -> "Terjadi kesalahan. Coba lagi sebentar lagi."
 }
+
+// Exception dari transaction Firestore bisa membungkus penyebab aslinya;
+// cari kode penanda (USERNAME_TAKEN dll) di seluruh rantai cause.
+fun hasCode(e: Throwable, code: String): Boolean =
+    generateSequence(e) { it.cause }.any { it.message?.contains(code) == true }
 
 // Aturan username gaya Instagram: 2-30 karakter, huruf/angka/titik/underscore.
 // Angka tidak wajib — boleh cuma huruf. Titik tidak boleh di awal/akhir/ganda.
@@ -101,187 +139,325 @@ fun AuthScreen() {
             var pass by remember { mutableStateOf("") }
             var showPass by remember { mutableStateOf(false) }
             var busy by remember { mutableStateOf(false) }
+            var resetBusy by remember { mutableStateOf(false) }
             var error by remember { mutableStateOf<String?>(null) }
+            var info by remember { mutableStateOf<String?>(null) }
 
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .systemBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Spacer(Modifier.weight(1f))
-
-                // Logo
-                Box(
-                    Modifier
-                        .size(72.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFFFF9A62), Color(0xFFFF5E5B)))),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("G", color = Color.White, fontWeight = FontWeight.Black, fontSize = 38.sp)
+            fun submit() {
+                if (busy || resetBusy) return
+                val mail = email.trim()
+                val name = uname.trim()
+                when {
+                    register && !unameOk(name) -> { error = USERNAME_RULE; return }
+                    !emailRe.matches(mail) -> {
+                        error = "Format email tidak valid — contoh: nama@contoh.com"; return
+                    }
+                    pass.length < 6 -> { error = "Kata sandi minimal 6 karakter."; return }
                 }
-                Text(
-                    "gabsy",
-                    fontWeight = FontWeight.ExtraBold, fontSize = 34.sp,
-                    modifier = Modifier.padding(top = 16.dp),
-                )
-                Text(
-                    if (register) "Buat akun untuk lanjut" else "Masuk untuk lihat feed temanmu",
-                    color = Gabsy.Mute, fontSize = 14.sp,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 30.dp),
-                )
-
-                if (register) {
-                    OutlinedTextField(
-                        value = uname, onValueChange = { uname = it; error = null },
-                        label = { Text("Username") }, singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        supportingText = { Text(USERNAME_RULE, fontSize = 11.sp) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(12.dp))
-                }
-                OutlinedTextField(
-                    value = email, onValueChange = { email = it; error = null },
-                    label = { Text("Email") }, singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = pass, onValueChange = { pass = it; error = null },
-                    label = { Text("Kata sandi") }, singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { showPass = !showPass }) {
-                            Icon(
-                                if (showPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = if (showPass) "Sembunyikan sandi" else "Lihat sandi",
-                            )
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                error?.let {
-                    Text(
-                        it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
-                        modifier = Modifier.padding(top = 10.dp),
-                    )
-                }
-
-                Spacer(Modifier.height(20.dp))
-                Button(
-                    onClick = {
-                        busy = true
-                        error = null
-                        scope.launch {
+                busy = true
+                error = null
+                info = null
+                scope.launch {
+                    var reservedRef: DocumentReference? = null
+                    var accountCreated = false
+                    try {
+                        val a = Firebase.auth
+                        if (register) {
+                            val unameLower = name.lowercase()
+                            val db = Firebase.firestore
+                            val uRef = db.collection("usernames").document(unameLower)
+                            // 1) Reserve username SECARA ATOMIK sebelum akun dibuat:
+                            //    dokumen usernames/{username} tidak boleh ada, dan
+                            //    tidak boleh bentrok dengan nama user lama.
+                            val clash = db.collection("users")
+                                .whereEqualTo("nameLower", unameLower)
+                                .limit(1)
+                                .get().await()
+                            if (!clash.isEmpty) {
+                                error = "Username \"$name\" sudah dipakai. Pilih yang lain."
+                                return@launch
+                            }
                             try {
-                                val a = Firebase.auth
-                                val mail = email.trim()
-                                if (register) {
-                                    val unameLower = uname.lowercase()
-                                    when {
-                                        !unameOk(uname) -> error = USERNAME_RULE
-                                        !emailRe.matches(mail) -> error =
-                                            "Format email tidak valid — contoh: nama@contoh.com"
-                                        else -> {
-                                            val db = Firebase.firestore
-                                            val uRef = db.collection("usernames").document(unameLower)
-                                            // 1) Reserve username SECARA ATOMIK sebelum akun dibuat:
-                                            //    dokumen usernames/{username} tidak boleh ada, dan
-                                            //    tidak boleh bentrok dengan nama user lama.
-                                            // Cek nama dulu (query biasa, di luar transaction)
-                                            val clash = db.collection("users")
-                                                .whereEqualTo("nameLower", unameLower)
-                                                .limit(1)
-                                                .get().await()
-                                            if (!clash.isEmpty) {
-                                                error = "Username \"${uname}\" sudah dipakai. Pilih yang lain."
-                                                return@launch
-                                            }
-                                            try {
-                                                db.runTransaction { t ->
-                                                    val snap = t.get(uRef)
-                                                    if (snap.exists()) throw IllegalStateException("USERNAME_TAKEN")
-                                                    t.set(uRef, mapOf("status" to "pending"))
-                                                    null
-                                                }.await()
-                                            } catch (e: Exception) {
-                                                error = "Username \"${uname}\" sudah dipakai. Pilih yang lain."
-                                                return@launch
-                                            }
-                                            // 2) Username aman: buat akun + pasang displayName.
-                                            a.createUserWithEmailAndPassword(mail, pass).await()
-                                            a.currentUser?.updateProfile(
-                                                userProfileChangeRequest { displayName = uname }
-                                            )?.await()
-                                            val uid = a.currentUser?.uid ?: ""
-                                            // 3) Lengkapi reserve (tandai uid) + buat profil user.
-                                            db.runTransaction { t ->
-                                                val snap = t.get(uRef)
-                                                if (!snap.exists() || snap.getString("uid") != null) {
-                                                    throw IllegalStateException("USERNAME_STOLEN")
-                                                }
-                                                t.set(uRef, mapOf("uid" to uid, "name" to uname))
-                                                t.set(
-                                                    db.collection("users").document(uid),
-                                                    mapOf(
-                                                        "displayName" to uname,
-                                                        "bio" to "",
-                                                        "photo" to "",
-                                                        "nameLower" to unameLower,
-                                                    ),
-                                                )
-                                                null
-                                            }.await()
+                                db.runTransaction { t ->
+                                    val snap = t.get(uRef)
+                                    if (snap.exists()) throw IllegalStateException("USERNAME_TAKEN")
+                                    t.set(uRef, mapOf("status" to "pending"))
+                                    null
+                                }.await()
+                            } catch (e: Exception) {
+                                // Bedakan username benar-benar terpakai vs
+                                // gagal jaringan/izin — dulu semuanya
+                                // dilaporkan "sudah dipakai".
+                                error = if (hasCode(e, "USERNAME_TAKEN")) {
+                                    "Username \"$name\" sudah dipakai. Pilih yang lain."
+                                } else {
+                                    friendlyAuthError(e)
+                                }
+                                return@launch
+                            }
+                            reservedRef = uRef
+                            // 2) Buat akun + lengkapi profil dalam
+                            //    NonCancellable: begitu akun jadi, AuthGate
+                            //    langsung mengganti layar ini dengan KilauApp
+                            //    dan scope layar ini bisa ter-cancel di tengah
+                            //    jalan — dulu profil bisa setengah jadi
+                            //    (displayName/dokumen users belum tertulis).
+                            withContext(NonCancellable) {
+                                a.createUserWithEmailAndPassword(mail, pass).await()
+                                accountCreated = true
+                                val uid = a.currentUser?.uid.orEmpty()
+                                runCatching {
+                                    a.currentUser?.updateProfile(
+                                        userProfileChangeRequest { displayName = name }
+                                    )?.await()
+                                }
+                                try {
+                                    // 3) Lengkapi reserve (tandai uid) + buat profil.
+                                    db.runTransaction { t ->
+                                        val snap = t.get(uRef)
+                                        if (!snap.exists() || snap.getString("uid") != null) {
+                                            throw IllegalStateException("USERNAME_STOLEN")
+                                        }
+                                        t.set(uRef, mapOf("uid" to uid, "name" to name))
+                                        t.set(
+                                            db.collection("users").document(uid),
+                                            mapOf(
+                                                "displayName" to name,
+                                                "bio" to "",
+                                                "photo" to "",
+                                                "nameLower" to unameLower,
+                                            ),
+                                        )
+                                        null
+                                    }.await()
+                                } catch (e: Exception) {
+                                    // Jangan tinggalkan profil setengah jadi:
+                                    // buat dokumen users langsung. Dokumen
+                                    // usernames tidak ditimpa kalau ternyata
+                                    // sudah milik orang lain.
+                                    if (uid.isNotEmpty()) {
+                                        runCatching {
+                                            db.collection("users").document(uid).set(
+                                                mapOf(
+                                                    "displayName" to name,
+                                                    "bio" to "",
+                                                    "photo" to "",
+                                                    "nameLower" to unameLower,
+                                                ),
+                                                SetOptions.merge(),
+                                            ).await()
                                         }
                                     }
-                                } else {
-                                    if (!emailRe.matches(mail)) error =
-                                        "Format email tidak valid — contoh: nama@contoh.com"
-                                    else a.signInWithEmailAndPassword(mail, pass).await()
                                 }
-                            } catch (e: Exception) {
-                                error = friendly(e)
-                            } finally {
-                                busy = false
+                            }
+                        } else {
+                            a.signInWithEmailAndPassword(mail, pass).await()
+                        }
+                    } catch (e: Exception) {
+                        // Akun gagal dibuat setelah username ter-reserve:
+                        // bersihkan reservasi "pending" supaya username
+                        // tidak terkunci selamanya dan bisa dipakai lagi.
+                        val ref = reservedRef
+                        if (ref != null && !accountCreated) {
+                            withContext(NonCancellable) {
+                                runCatching {
+                                    Firebase.firestore.runTransaction { t ->
+                                        val snap = t.get(ref)
+                                        if (snap.exists() &&
+                                            snap.getString("status") == "pending" &&
+                                            snap.getString("uid") == null
+                                        ) {
+                                            t.delete(ref)
+                                        }
+                                        null
+                                    }.await()
+                                }
                             }
                         }
-                    },
-                    enabled = !busy && email.isNotBlank() && pass.length >= 6 &&
-                        (!register || unameOk(uname)),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                        error = friendlyAuthError(e)
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+
+            fun forgotPassword() {
+                if (busy || resetBusy) return
+                val mail = email.trim()
+                if (!emailRe.matches(mail)) {
+                    error = "Isi email yang valid dulu, lalu ketuk Lupa kata sandi."
+                    info = null
+                    return
+                }
+                resetBusy = true
+                error = null
+                info = null
+                scope.launch {
+                    try {
+                        Firebase.auth.sendPasswordResetEmail(mail).await()
+                        info = "Tautan atur ulang kata sandi dikirim ke $mail. " +
+                            "Cek kotak masuk dan folder spam."
+                    } catch (e: Exception) {
+                        // Jangan bocorkan apakah email terdaftar atau tidak.
+                        if (e is FirebaseAuthException && e.errorCode == "ERROR_USER_NOT_FOUND") {
+                            info = "Kalau email itu terdaftar, tautan atur ulang kata sandi " +
+                                "akan dikirim. Cek kotak masuk dan folder spam."
+                        } else {
+                            error = friendlyAuthError(e)
+                        }
+                    } finally {
+                        resetBusy = false
+                    }
+                }
+            }
+
+            // Kolom bisa di-scroll: di layar kecil / keyboard terbuka,
+            // tombol Masuk dan tautan daftar tidak lagi kepotong.
+            // heightIn(min = tinggi layar) menjaga isi tetap di tengah
+            // saat muat, dan bisa digeser saat tidak muat.
+            BoxWithConstraints(
+                Modifier.fillMaxSize().systemBarsPadding().imePadding(),
+            ) {
+                val viewportH = maxHeight
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 28.dp),
                 ) {
-                    if (busy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(22.dp),
-                            color = Color.White, strokeWidth = 2.dp,
-                        )
-                    } else {
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(min = viewportH),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        // Logo
+                        Box(
+                            Modifier
+                                .size(72.dp)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(Brush.linearGradient(listOf(Color(0xFFFF9A62), Color(0xFFFF5E5B)))),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("G", color = Color.White, fontWeight = FontWeight.Black, fontSize = 38.sp)
+                        }
                         Text(
-                            if (register) "Buat akun" else "Masuk",
-                            fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                            "gabsy",
+                            fontWeight = FontWeight.ExtraBold, fontSize = 34.sp,
+                            modifier = Modifier.padding(top = 16.dp),
+                        )
+                        Text(
+                            if (register) "Buat akun untuk lanjut" else "Masuk untuk lihat feed temanmu",
+                            color = Gabsy.Mute, fontSize = 14.sp,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 30.dp),
+                        )
+
+                        if (register) {
+                            OutlinedTextField(
+                                value = uname, onValueChange = { uname = it; error = null },
+                                label = { Text("Username") }, singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                supportingText = { Text(USERNAME_RULE, fontSize = 11.sp) },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Ascii,
+                                    imeAction = ImeAction.Next,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        OutlinedTextField(
+                            value = email, onValueChange = { email = it; error = null },
+                            label = { Text("Email") }, singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Email,
+                                imeAction = ImeAction.Next,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = pass, onValueChange = { pass = it; error = null },
+                            label = { Text("Kata sandi") }, singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showPass = !showPass }) {
+                                    Icon(
+                                        if (showPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = if (showPass) "Sembunyikan sandi" else "Lihat sandi",
+                                    )
+                                }
+                            },
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { submit() }),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (!register) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                TextButton(
+                                    onClick = { forgotPassword() },
+                                    enabled = !busy && !resetBusy,
+                                ) {
+                                    Text(if (resetBusy) "Mengirim tautan..." else "Lupa kata sandi?")
+                                }
+                            }
+                        }
+                        error?.let {
+                            Text(
+                                it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
+                                modifier = Modifier.padding(top = 10.dp),
+                            )
+                        }
+                        info?.let {
+                            Text(
+                                it, color = Gabsy.Mute, fontSize = 13.sp,
+                                modifier = Modifier.padding(top = 10.dp),
+                            )
+                        }
+
+                        Spacer(Modifier.height(20.dp))
+                        Button(
+                            onClick = { submit() },
+                            enabled = !busy && !resetBusy && email.isNotBlank() && pass.length >= 6 &&
+                                (!register || unameOk(uname.trim())),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                        ) {
+                            if (busy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    color = Color.White, strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Text(
+                                    if (register) "Buat akun" else "Masuk",
+                                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = { register = !register; error = null; info = null },
+                            enabled = !busy && !resetBusy,
+                            modifier = Modifier.padding(top = 8.dp),
+                        ) {
+                            Text(if (register) "Sudah punya akun? Masuk" else "Belum punya akun? Daftar")
+                        }
+
+                        Spacer(Modifier.height(28.dp))
+                        Text(
+                            "Gabsy • musik & teman dalam satu tempat",
+                            color = Gabsy.Mute.copy(alpha = .7f), fontSize = 12.sp,
+                            modifier = Modifier.padding(bottom = 18.dp),
                         )
                     }
                 }
-                TextButton(onClick = { register = !register; error = null }, modifier = Modifier.padding(top = 8.dp)) {
-                    Text(if (register) "Sudah punya akun? Masuk" else "Belum punya akun? Daftar")
-                }
-
-                Spacer(Modifier.weight(1.2f))
-                Text(
-                    "Gabsy • musik & teman dalam satu tempat",
-                    color = Gabsy.Mute.copy(alpha = .7f), fontSize = 12.sp,
-                    modifier = Modifier.padding(bottom = 18.dp),
-                )
             }
         }
     }
@@ -296,7 +472,10 @@ fun ProfileTab() {
             user?.email ?: "", fontWeight = FontWeight.Bold, fontSize = 16.sp,
             modifier = Modifier.padding(top = 14.dp),
         )
-        OutlinedButton(onClick = { Firebase.auth.signOut() }, modifier = Modifier.padding(top = 20.dp)) {
+        OutlinedButton(
+            onClick = { MusicState.stopAll(); Firebase.auth.signOut() },
+            modifier = Modifier.padding(top = 20.dp),
+        ) {
             Text("Keluar")
         }
     }

@@ -20,6 +20,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import java.net.URL
+import androidx.compose.ui.graphics.asImageBitmap
 
 /**
  * Foreground service (mediaPlayback) yang menjaga musik tetap bunyi saat
@@ -33,9 +34,10 @@ class KilauMusicService : Service() {
         private const val CH = "kilau_music"
         private const val NID = 1
 
-        fun start(ctx: Context) {
-            runCatching { ctx.startForegroundService(Intent(ctx, KilauMusicService::class.java)) }
-        }
+        // Mengembalikan false kalau sistem menolak start dari background,
+        // supaya pemanggil bisa memberi tahu pengguna alih-alih diam.
+        fun start(ctx: Context): Boolean =
+            runCatching { ctx.startForegroundService(Intent(ctx, KilauMusicService::class.java)) }.isSuccess
 
         fun stop(ctx: Context) {
             ctx.stopService(Intent(ctx, KilauMusicService::class.java))
@@ -140,6 +142,11 @@ class KilauMusicService : Service() {
             return
         }
         if (t.id == artId) return
+        // Ganti lagu: art lama dibersihkan SEKETIKA (diganti cache lagu
+        // baru bila ada, atau kosong), tidak menunggu unduhan selesai —
+        // notifikasi/MediaSession tidak boleh menampilkan cover lagu
+        // sebelumnya. refresh() memanggil loadArt sebelum
+        // updateSessionMetadata, jadi metadata ikut bersih di tick sama.
         artId = t.id
         art = cachedArt(t)
         val hasHq = thumbCache.containsKey("https://i.ytimg.com/vi/${t.id}/hqdefault.jpg") ||
@@ -150,10 +157,19 @@ class KilauMusicService : Service() {
                 URL("https://i.ytimg.com/vi/${t.id}/hqdefault.jpg").openStream()
                     .use { BitmapFactory.decodeStream(it) }
             }.getOrNull()
-            if (t.id == artId && b != null) {
+            // Simpan ke cache app juga, supaya cover di layar ikut cepat.
+            if (b != null) {
+                thumbCache["https://i.ytimg.com/vi/${t.id}/hqdefault.jpg"] =
+                    b.asImageBitmap()
+            }
+            // Hanya pasang kalau lagu ini masih yang diputar; unduhan
+            // lagu lama yang selesai belakangan tidak boleh menimpa.
+            if (t.id == artId && MusicState.current?.id == t.id && b != null) {
                 art = b
                 handler.post {
-                    if (::nm.isInitialized && ::session.isInitialized) {
+                    if (::nm.isInitialized && ::session.isInitialized &&
+                        MusicState.current?.id == t.id
+                    ) {
                         updateSessionMetadata(MusicState.current)
                         nm.notify(NID, buildNotif())
                     }
@@ -243,13 +259,20 @@ class KilauMusicService : Service() {
     private fun refresh() {
         // Pemutar sudah tidak ada (activity dimatikan) -> tidak ada
         // yang bisa diputar, tutup service.
-        if (MusicState.current == null || (!MusicState.usingDirect && MusicState.web == null)) {
+        if (MusicState.current == null ||
+            (!MusicState.usingDirect && MusicState.web == null && !MusicState.isLoadActive())
+        ) {
             quit()
             return
         }
         // Lagu berakhir dan tidak ada antrian berikutnya -> selesai sendiri.
+        // Tapi kalau pengguna masih ingin memutar (wantPlay), beri waktu
+        // lebih lama: antrian radio mungkin sedang mengambil lagu
+        // berikutnya. Quit terlalu cepat lalu mencoba start lagi dari
+        // background adalah jalur yang ditolak Android 13 / XOS,
+        // sehingga musik mati total saat keluar app.
         endedTicks = if (MusicState.pState == 0) endedTicks + 1 else 0
-        if (endedTicks >= 3) {
+        if (endedTicks >= if (MusicState.wantPlay) 15 else 3) {
             quit()
             return
         }

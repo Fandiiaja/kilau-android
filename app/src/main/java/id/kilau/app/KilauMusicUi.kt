@@ -286,7 +286,8 @@ private fun SearchTab(q: String, onQ: (String) -> Unit, onSubmit: () -> Unit, mo
 @Composable
 private fun MiniPlayer() {
     val cur = MusicState.current ?: return
-    val bmp = rememberThumb(cur.thumb)
+    // key(cur.id): cover mini player reset seketika saat ganti lagu.
+    val bmp = key(cur.id) { rememberThumb(cur.thumb) }
     val accent = MaterialTheme.colorScheme.primary
     Column(
         Modifier
