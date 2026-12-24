@@ -193,9 +193,9 @@ fun NowPlayingScreen() {
     val next = MusicState.queue.getOrNull(MusicState.qIndex + 1)
     val nextThumb = rememberThumb(next?.thumb ?: "")
 
-    // Hitam-putih glass yang lega: latar cover diblur dan diredupkan,
-    // cover utama tampil persegi proporsional di tengah (tidak di-crop
-    // layar penuh sampai teks cover jadi raksasa), kontrol ringkas.
+    // Ala screenshot referensi: cover full-bleed selebar layar di bagian
+    // atas (tanpa card/radius/bingkai), lalu toggle, judul, progres, dan
+    // kontrol di area hitam bawah supaya tidak terasa sempit.
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (thumb != null) {
             Image(
@@ -246,11 +246,11 @@ fun NowPlayingScreen() {
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 14.dp),
+                .padding(top = 12.dp, bottom = 14.dp),
         ) {
             // Header: sumber antrean di kiri, pill glass di kanan.
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
@@ -333,17 +333,15 @@ fun NowPlayingScreen() {
                 Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .padding(vertical = 12.dp),
+                    .padding(top = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (showLyrics) {
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .clip(RoundedCornerShape(26.dp))
-                            .background(Color.Black.copy(alpha = .52f))
-                            .border(1.dp, Color.White.copy(alpha = .15f), RoundedCornerShape(26.dp))
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                            .background(Color.Black.copy(alpha = .72f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
                         Column(Modifier.fillMaxSize()) {
                             Box(Modifier.fillMaxWidth().weight(1f)) {
@@ -403,36 +401,42 @@ fun NowPlayingScreen() {
                         }
                     }
                 } else {
-                    // Cover persegi proporsional: sisi mengikuti ruang
-                    // yang tersedia, tidak pernah lebih besar dari layar.
-                    BoxWithConstraints(contentAlignment = Alignment.Center) {
-                        val side = minOf(maxWidth, maxHeight)
+                    // Cover full-bleed selebar layar seperti referensi:
+                    // tanpa card, radius, atau bingkai. Gradasi di tepi
+                    // bawah menyambungkannya ke area kontrol hitam.
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color(0xFF1A1A1A))
+                            .clickable { showLyrics = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (thumb != null) {
+                            Image(
+                                bitmap = thumb,
+                                contentDescription = track.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = .30f),
+                                modifier = Modifier.size(72.dp),
+                            )
+                        }
                         Box(
                             Modifier
-                                .size(side)
-                                .shadow(18.dp, RoundedCornerShape(26.dp), spotColor = Color.Black.copy(alpha = .55f))
-                                .clip(RoundedCornerShape(26.dp))
-                                .background(Color(0xFF1A1A1A))
-                                .border(1.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(26.dp))
-                                .clickable { showLyrics = true },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (thumb != null) {
-                                Image(
-                                    bitmap = thumb,
-                                    contentDescription = track.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                Icon(
-                                    Icons.Filled.PlayArrow,
-                                    contentDescription = null,
-                                    tint = Color.White.copy(alpha = .30f),
-                                    modifier = Modifier.size(72.dp),
-                                )
-                            }
-                        }
+                                .fillMaxWidth()
+                                .height(72.dp)
+                                .align(Alignment.BottomCenter)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Transparent, Color.Black),
+                                    ),
+                                ),
+                        )
                     }
                 }
             }
@@ -440,7 +444,7 @@ fun NowPlayingScreen() {
             // Toggle Cover/Lirik berbentuk pill glass, seperti toggle
             // Audio/Video pada referensi tetapi benar-benar berfungsi.
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.Center,
             ) {
                 Row(
@@ -493,7 +497,10 @@ fun NowPlayingScreen() {
             Spacer(Modifier.height(14.dp))
 
             // Judul, artis, pratinjau lirik aktif, dan shuffle.
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Column(Modifier.weight(1f).padding(end = 14.dp)) {
                     Text(
                         track.title,
@@ -543,6 +550,7 @@ fun NowPlayingScreen() {
 
             // Progres putih tipis di atas hitam.
             val sliderValue = dragFrac ?: if (durMs > 0) (posMs.toFloat() / durMs).coerceIn(0f, 1f) else 0f
+            Box(Modifier.padding(horizontal = 20.dp)) {
             ThinProgress(
                 frac = sliderValue,
                 enabled = durMs > 0,
@@ -553,8 +561,9 @@ fun NowPlayingScreen() {
                     dragFrac = null
                 },
             )
+            }
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -592,7 +601,7 @@ fun NowPlayingScreen() {
             // Kontrol utama: lirik, prev, play besar tanpa lingkaran,
             // next, antrian dalam lingkaran putih.
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -672,6 +681,7 @@ fun NowPlayingScreen() {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .background(Color.White.copy(alpha = .10f))
                     .border(1.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(24.dp))

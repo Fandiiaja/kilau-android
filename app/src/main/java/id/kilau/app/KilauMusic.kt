@@ -398,6 +398,10 @@ private fun lookupLrclib(t: Track, durS: Double): Triple<List<LyricLine>, String
     if (fullTitle.isNotBlank() && fullTitle != title) {
         urls += "https://lrclib.net/api/search?q=" + URLEncoder.encode(fullTitle, "UTF-8")
     }
+    // Judul saja: menangkap lagu yang channel-nya label/VEVO sehingga
+    // nama artis dari channel tidak cocok dengan data LRCLIB.
+    urls += "https://lrclib.net/api/search?track_name=" + URLEncoder.encode(title, "UTF-8")
+    urls += "https://lrclib.net/api/search?q=" + URLEncoder.encode(title, "UTF-8")
 
     val seen = HashSet<String>()
     val candidates = ArrayList<LyricCandidate>()
@@ -406,7 +410,7 @@ private fun lookupLrclib(t: Track, durS: Double): Triple<List<LyricLine>, String
             httpGet(url, "Gabsy/1.0 (github.com/Fandiiaja/kilau-android)")
         }.getOrNull() ?: continue
         val arr = runCatching { JSONArray(body) }.getOrNull() ?: continue
-        for (i in 0 until minOf(arr.length(), 20)) {
+        for (i in 0 until minOf(arr.length(), 30)) {
             val o = arr.optJSONObject(i) ?: continue
             if (o.optBoolean("instrumental", false)) continue
             val key = o.optLong("id", 0L).toString() + "|" +
@@ -425,15 +429,26 @@ private fun lookupLrclib(t: Track, durS: Double): Triple<List<LyricLine>, String
             val artistSim = if (artist.isBlank()) {
                 0.0
             } else {
+                val candTokens = lyricTokens(candArtist)
+                val subsetBonus = if (
+                    candTokens.isNotEmpty() &&
+                    (candTokens.all { it in lyricTokens(artist) } ||
+                        candTokens.all { it in lyricTokens(cleanArtist(t.channel)) })
+                ) {
+                    0.9
+                } else {
+                    0.0
+                }
                 maxOf(
                     tokenSimilarity(candArtist, artist),
                     tokenSimilarity(candArtist, cleanArtist(t.channel)),
+                    subsetBonus,
                 )
             }
             // Versi lagu harus sama: lirik versi live/akustik/remix
             // tidak boleh dipakai untuk versi studio, dan sebaliknya.
             val candMarkers = versionMarkers.filter {
-                it in lyricTokens(candTitle + " " + o.str("albumName"))
+                it in lyricTokens(candTitle)
             }.toSet()
             if (candMarkers != trackMarkers) continue
 
@@ -465,9 +480,10 @@ private fun lookupLrclib(t: Track, durS: Double): Triple<List<LyricLine>, String
     // judul persis sama), dan durasi dekat supaya timing mengikuti suara.
     val syncedBest = ranked.firstOrNull {
         it.hasSync &&
-            it.titleSim >= 0.72 &&
-            (it.artistSim >= 0.45 || it.titleSim >= 0.95) &&
-            (durS <= 0 || it.durationDiff <= 3.0)
+            it.titleSim >= 0.65 &&
+            (it.artistSim >= 0.35 || it.titleSim >= 0.90) &&
+            (durS <= 0 || it.durationDiff <= 5.0 ||
+                (it.titleSim >= 0.90 && it.artistSim >= 0.50 && it.durationDiff <= 8.0))
     }
     if (syncedBest != null) {
         val syncRaw = syncedBest.json.str("syncedLyrics")
@@ -482,7 +498,7 @@ private fun lookupLrclib(t: Track, durS: Double): Triple<List<LyricLine>, String
     // Cadangan: lirik polos hanya bila judul + artis cukup yakin,
     // tanpa sinkronisasi yang bisa meleset dari suara.
     val plainBest = ranked.firstOrNull {
-        it.titleSim >= 0.85 && (it.artistSim >= 0.35 || it.titleSim >= 0.97)
+        it.titleSim >= 0.70 && (it.artistSim >= 0.25 || it.titleSim >= 0.92)
     }
     if (plainBest != null) {
         var plain = plainBest.json.str("plainLyrics")
