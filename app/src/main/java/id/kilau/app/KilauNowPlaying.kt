@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // Posisi perkiraan di antara dua callback onTime, supaya lirik berjalan halus.
 private fun estimatePosMs(nowMs: Long, withOffset: Boolean): Long {
@@ -184,6 +185,10 @@ fun NowPlayingScreen() {
     val lines = LyricsState.synced
     val active = remember(lyricPos, lines) { lines.indexOfLast { it.timeMs <= lyricPos } }
     val listState = rememberLazyListState()
+    LaunchedEffect(track.id) {
+        // Ganti lagu: lirik selalu mulai dari paling atas.
+        listState.scrollToItem(0)
+    }
     LaunchedEffect(active, showLyrics) {
         if (showLyrics && active >= 0) listState.animateScrollToItem((active - 1).coerceAtLeast(0))
     }
@@ -201,7 +206,19 @@ fun NowPlayingScreen() {
     // judul, progres tipis, kontrol, dan bar lagu berikutnya melayang
     // di atas gradasi hitam bawah. Tanpa card/radius/bingkai cover.
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        if (thumb != null) {
+        if (showLyrics) {
+            // Mode lirik: cover hilang, diganti latar hitam polos
+            // supaya teks lirik bersih dibaca.
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF161616), Color(0xFF050505), Color.Black),
+                        ),
+                    ),
+            )
+        } else if (thumb != null) {
             Image(
                 bitmap = thumb,
                 contentDescription = null,
@@ -341,11 +358,12 @@ fun NowPlayingScreen() {
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = .72f))
+                            .background(Color.Transparent)
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
                         Column(Modifier.fillMaxSize()) {
                             Box(Modifier.fillMaxWidth().weight(1f)) {
+                                val retryScope = rememberCoroutineScope()
                                 LyricsArea(
                                     lines = lines,
                                     plain = LyricsState.plain,
@@ -353,6 +371,11 @@ fun NowPlayingScreen() {
                                     loading = LyricsState.loading,
                                     active = active,
                                     listState = listState,
+                                    onRetry = {
+                                        retryScope.launch {
+                                            LyricsState.fetch(track, MusicState.durS, force = true)
+                                        }
+                                    },
                                 )
                             }
                             if (lines.isNotEmpty()) {
@@ -875,6 +898,7 @@ private fun LyricsArea(
     loading: Boolean,
     active: Int,
     listState: LazyListState,
+    onRetry: () -> Unit = {},
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val pad = maxHeight * 0.4f
@@ -926,10 +950,13 @@ private fun LyricsArea(
                 }
             }
             else -> Text(
-                note.ifBlank { "Lirik belum tersedia." },
+                note.ifBlank { "Lirik belum tersedia. Ketuk untuk coba lagi." },
                 color = Color.White.copy(alpha = .7f),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clickable { onRetry() }
+                    .padding(24.dp),
             )
         }
     }

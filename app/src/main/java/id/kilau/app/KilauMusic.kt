@@ -56,9 +56,10 @@ private const val IT_UA =
 private fun httpGet(u: String, ua: String = "gabsy-app"): String {
     val c = URL(u).openConnection() as HttpURLConnection
     try {
-        c.connectTimeout = 8000
-        c.readTimeout = 8000
+        c.connectTimeout = 6000
+        c.readTimeout = 6000
         c.setRequestProperty("User-Agent", ua)
+        c.setRequestProperty("Accept", "application/json")
         val stream = if (c.responseCode in 200..299) c.inputStream else c.errorStream
         return stream?.bufferedReader()?.use { it.readText() } ?: ""
     } finally {
@@ -425,7 +426,6 @@ private fun lookupLrclib(t: Track, durS: Double): Triple<List<LyricLine>, String
     }
     // Judul saja: menangkap lagu yang channel-nya label/VEVO sehingga
     // nama artis dari channel tidak cocok dengan data LRCLIB.
-    urls += "https://lrclib.net/api/search?track_name=" + URLEncoder.encode(title, "UTF-8")
     urls += "https://lrclib.net/api/search?q=" + URLEncoder.encode(title, "UTF-8")
 
     // Endpoint exact-match LRCLIB dulu: judul + artis (+durasi) persis.
@@ -586,6 +586,8 @@ object LyricsState {
     var note by mutableStateOf("")
     private var fetchedForId = ""
     private var fetchedWithDuration = false
+    private var generation = 0
+    private val cache = HashMap<String, Triple<List<LyricLine>, String, String>>()
 
     fun reset() {
         loading = true
@@ -601,6 +603,18 @@ object LyricsState {
         // Kalau muatan pertama terjadi sebelum durasi diketahui, muat
         // ulang sekali setelah durasi ada supaya pencocokan akurat.
         if (!force && fetchedForId == t.id && fetchedWithDuration) return
+        if (!force && loading && fetchedForId == t.id) return
+        val cached = if (force) null else cache[t.id]
+        if (cached != null && (cached.first.isNotEmpty() || cached.second.isNotBlank())) {
+            fetchedForId = t.id
+            fetchedWithDuration = true
+            synced = cached.first
+            plain = cached.second
+            note = cached.third
+            loading = false
+            return
+        }
+        val gen = ++generation
         if (fetchedForId != t.id) {
             MusicState.lyricOffsetMs = MusicState.lyricOffsetFor(t.id)
             synced = emptyList()
@@ -612,19 +626,21 @@ object LyricsState {
         loading = true
         try {
             val r = withContext(Dispatchers.IO) { lookup(t, durS) }
-            if (MusicState.current?.id == t.id) {
+            if (gen == generation && MusicState.current?.id == t.id) {
                 synced = r.first
                 plain = r.second
                 note = r.third
+                if (r.first.isNotEmpty() || r.second.isNotBlank()) cache[t.id] = r
             }
         } catch (e: Exception) {
-            if (MusicState.current?.id == t.id) {
+            if (gen == generation && MusicState.current?.id == t.id) {
                 synced = emptyList()
                 plain = ""
-                note = "Gagal memuat lirik."
+                note = "Gagal memuat lirik. Periksa koneksi, lalu ketuk untuk coba lagi."
+                fetchedWithDuration = false
             }
         } finally {
-            if (MusicState.current?.id == t.id) loading = false
+            if (gen == generation && MusicState.current?.id == t.id) loading = false
         }
     }
 
