@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -133,7 +134,7 @@ fun NowPlayingScreen() {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(tint, Color(0xFF0B0B0B), Color(0xFF0B0B0B)))),
+            .background(Brush.verticalGradient(listOf(tint, Color(0xFF17102B), Color(0xFF070711)))),
     ) {
         // Latar glassy: cover HD diblur berat (Android 12+; di bawahnya
         // ditampilkan diredupkan tanpa blur) + lapisan gelap.
@@ -150,7 +151,7 @@ fun NowPlayingScreen() {
                 Modifier
                     .matchParentSize()
                     .background(
-                        Brush.verticalGradient(listOf(Color(0x88000000), Color(0xE6000000)))
+                        Brush.verticalGradient(listOf(Color(0x66000000), Color(0xB3120B24), Color(0xF2070711)))
                     ),
             )
         }
@@ -172,16 +173,46 @@ fun NowPlayingScreen() {
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { MusicState.nowPlayingOpen = false }) {
+                Box(
+                    Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = .12f))
+                        .border(1.dp, Color.White.copy(alpha = .16f), CircleShape)
+                        .clickable { MusicState.nowPlayingOpen = false },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
                         Icons.Filled.KeyboardArrowDown, contentDescription = "Tutup",
-                        tint = Color.White, modifier = Modifier.size(30.dp),
+                        tint = Color.White, modifier = Modifier.size(29.dp),
                     )
                 }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Sedang diputar", color = Color.White.copy(alpha = .7f), fontSize = 12.sp)
+                    Text(
+                        "SEDANG DIPUTAR",
+                        color = Color.White.copy(alpha = .72f),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.6.sp,
+                    )
+                    Text(
+                        track.channel,
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
                 }
-                IconButton(onClick = {}) {
+                Box(
+                    Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = .12f))
+                        .border(1.dp, Color.White.copy(alpha = .16f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(Icons.Filled.MoreVert, contentDescription = "Lainnya", tint = Color.White)
                 }
             }
@@ -194,7 +225,10 @@ fun NowPlayingScreen() {
                 modifier = Modifier
                     .fillMaxHeight()
                     .aspectRatio(1f)
-                    .clip(RoundedCornerShape(12.dp))
+                    .shadow(24.dp, RoundedCornerShape(30.dp), clip = false, spotColor = Gabsy.Accent2.copy(alpha = .45f))
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(Color.White.copy(alpha = .08f))
+                    .border(1.dp, Color.White.copy(alpha = .18f), RoundedCornerShape(30.dp))
                     .clickable { showLyrics = !showLyrics },
                 contentAlignment = Alignment.Center,
             ) {
@@ -206,14 +240,14 @@ fun NowPlayingScreen() {
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(24.dp)),
+                                .clip(RoundedCornerShape(30.dp)),
                         )
                     } else {
                         Box(
                             Modifier
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(24.dp))
-                                .background(Color(0xFF222222)),
+                                .clip(RoundedCornerShape(30.dp))
+                                .background(Gabsy.AuroraDiagonal),
                         )
                     }
                 } else {
@@ -240,7 +274,7 @@ fun NowPlayingScreen() {
                         track.title,
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp,
+                        fontSize = 24.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -256,7 +290,12 @@ fun NowPlayingScreen() {
                     Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = .14f))
+                        .background(
+                            if (showLyrics) Gabsy.AuroraDiagonal
+                            else Brush.linearGradient(
+                                listOf(Color.White.copy(alpha = .14f), Color.White.copy(alpha = .14f)),
+                            ),
+                        )
                         .border(1.dp, Color.White.copy(alpha = .18f), CircleShape)
                         .clickable { showLyrics = !showLyrics },
                     contentAlignment = Alignment.Center,
@@ -284,7 +323,7 @@ fun NowPlayingScreen() {
                 enabled = durMs > 0,
                 colors = SliderDefaults.colors(
                     thumbColor = Color.White,
-                    activeTrackColor = Color.White,
+                    activeTrackColor = Gabsy.Accent2,
                     inactiveTrackColor = Color.White.copy(alpha = .25f),
                 ),
             )
@@ -301,29 +340,75 @@ fun NowPlayingScreen() {
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { MusicState.toggleShuffle() }) {
+                Box(
+                    Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (MusicState.shuffle) Gabsy.Accent.copy(alpha = .34f)
+                            else Color.White.copy(alpha = .10f),
+                        )
+                        .border(1.dp, Color.White.copy(alpha = .14f), CircleShape)
+                        .clickable { MusicState.toggleShuffle() },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
                         Icons.Filled.Shuffle, contentDescription = "Acak",
-                        tint = if (MusicState.shuffle) Color.White else Color.White.copy(alpha = .4f),
-                        modifier = Modifier.size(26.dp),
+                        tint = if (MusicState.shuffle) Color.White else Color.White.copy(alpha = .55f),
+                        modifier = Modifier.size(25.dp),
                     )
                 }
-                IconButton(onClick = { MusicState.prev() }) {
-                    Icon(Icons.Filled.SkipPrevious, contentDescription = "Sebelumnya", tint = Color.White, modifier = Modifier.size(36.dp))
+                Box(
+                    Modifier
+                        .size(58.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = .10f))
+                        .border(1.dp, Color.White.copy(alpha = .14f), CircleShape)
+                        .clickable { MusicState.prev() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.SkipPrevious,
+                        contentDescription = "Sebelumnya",
+                        tint = Color.White,
+                        modifier = Modifier.size(34.dp),
+                    )
                 }
-                FilledIconButton(
-                    onClick = { MusicState.togglePlay() },
-                    modifier = Modifier.size(72.dp),
+                Box(
+                    Modifier
+                        .size(78.dp)
+                        .shadow(18.dp, CircleShape, clip = false, spotColor = Gabsy.Accent2.copy(alpha = .65f))
+                        .clip(CircleShape)
+                        .background(Gabsy.AuroraDiagonal)
+                        .border(1.dp, Color.White.copy(alpha = .28f), CircleShape)
+                        .clickable { MusicState.togglePlay() },
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (isPlaying) "Jeda" else "Putar",
-                        modifier = Modifier.size(38.dp),
+                        tint = Color.White,
+                        modifier = Modifier.size(40.dp),
                     )
                 }
-                IconButton(onClick = { MusicState.next() }) {
-                    Icon(Icons.Filled.SkipNext, contentDescription = "Berikutnya", tint = Color.White, modifier = Modifier.size(36.dp))
+                Box(
+                    Modifier
+                        .size(58.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = .10f))
+                        .border(1.dp, Color.White.copy(alpha = .14f), CircleShape)
+                        .clickable { MusicState.next() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.SkipNext,
+                        contentDescription = "Berikutnya",
+                        tint = Color.White,
+                        modifier = Modifier.size(34.dp),
+                    )
                 }
+                // Penyeimbang visual agar tombol play tetap di tengah.
+                Spacer(Modifier.size(52.dp))
             }
 
             // Diagnostik mesin/alasan jeda otomatis, supaya pengguna
@@ -337,7 +422,13 @@ fun NowPlayingScreen() {
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = .08f))
+                        .border(1.dp, Color.White.copy(alpha = .10f), RoundedCornerShape(50))
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
                 )
             }
 
@@ -348,9 +439,9 @@ fun NowPlayingScreen() {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(22.dp))
                         .background(Color.White.copy(alpha = .09f))
-                        .border(1.dp, Color.White.copy(alpha = .12f), RoundedCornerShape(16.dp))
+                        .border(1.dp, Gabsy.Aurora, RoundedCornerShape(22.dp))
                         .clickable { showQueue = true }
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -360,10 +451,10 @@ fun NowPlayingScreen() {
                             bitmap = nextThumb,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)),
+                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)),
                         )
                     } else {
-                        Box(Modifier.size(46.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF333333)))
+                        Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF333333)))
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
@@ -409,9 +500,19 @@ fun NowPlayingScreen() {
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .fillMaxHeight(0.78f)
-                        .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
-                        .background(Color(0xFF141414)),
+                        .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
+                        .background(Color(0xFF141422))
+                        .border(1.dp, Color.White.copy(alpha = .10f), RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)),
                 ) {
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .padding(top = 10.dp, bottom = 2.dp)
+                            .width(42.dp)
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Gabsy.Aurora),
+                    )
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -435,7 +536,7 @@ fun NowPlayingScreen() {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .background(if (isCur) Color.White.copy(alpha = .10f) else Color.Transparent)
+                                    .background(if (isCur) Gabsy.Accent.copy(alpha = .20f) else Color.Transparent)
                                     .clickable {
                                         showQueue = false
                                         MusicState.play(MusicState.queue, i)
@@ -468,7 +569,16 @@ fun NowPlayingScreen() {
                                     )
                                 }
                                 if (isCur) {
-                                    Text("Sekarang", color = Color.White.copy(alpha = .6f), fontSize = 11.sp)
+                                    Text(
+                                        "Sekarang",
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(Gabsy.Aurora)
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    )
                                 }
                             }
                         }

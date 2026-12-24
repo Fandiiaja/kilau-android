@@ -19,6 +19,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -174,11 +175,34 @@ suspend fun publishPost(image: String, caption: String) {
 
 @Composable
 private fun FeedMessage(text: String) {
-    Text(
-        text, textAlign = TextAlign.Center,
-        color = MaterialTheme.colorScheme.onBackground.copy(alpha = .6f),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
-    )
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 18.dp)
+            .glassPanel(RoundedCornerShape(28.dp), alpha = .92f, shadow = 6.dp)
+            .padding(horizontal = 26.dp, vertical = 34.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier
+                    .size(58.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Gabsy.AuroraDiagonal),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(KilauIcons.Home, null, Modifier.size(28.dp), tint = Color.White)
+            }
+            Text(
+                text,
+                textAlign = TextAlign.Center,
+                color = Gabsy.Mute,
+                fontSize = 14.sp,
+                lineHeight = 21.sp,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+        }
+    }
 }
 
 @Composable

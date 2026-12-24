@@ -316,33 +316,33 @@ fun AuthScreen() {
             // heightIn(min = tinggi layar) menjaga isi tetap di tengah
             // saat muat, dan bisa digeser saat tidak muat.
             BoxWithConstraints(
-                Modifier.fillMaxSize().systemBarsPadding().imePadding(),
+                Modifier.fillMaxSize().background(Gabsy.PageBrush).systemBarsPadding().imePadding(),
             ) {
                 val viewportH = maxHeight
                 Column(
                     Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 28.dp),
+                        .padding(horizontal = 22.dp, vertical = 22.dp),
                 ) {
                     Column(
-                        Modifier.fillMaxWidth().heightIn(min = viewportH),
+                        Modifier.fillMaxWidth().heightIn(min = viewportH - 44.dp).glassPanel(RoundedCornerShape(34.dp), alpha = .92f, shadow = 10.dp).padding(horizontal = 26.dp, vertical = 30.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
                         // Logo
                         Box(
                             Modifier
-                                .size(72.dp)
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(Brush.linearGradient(listOf(Color(0xFFFF9A62), Color(0xFFFF5E5B)))),
+                                .size(76.dp)
+                                .clip(RoundedCornerShape(25.dp))
+                                .background(Gabsy.AuroraDiagonal),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("G", color = Color.White, fontWeight = FontWeight.Black, fontSize = 38.sp)
+                            Text("g", color = Color.White, fontWeight = FontWeight.Black, fontSize = 42.sp)
                         }
                         Text(
                             "gabsy",
-                            fontWeight = FontWeight.ExtraBold, fontSize = 34.sp,
+                            fontWeight = FontWeight.ExtraBold, fontSize = 36.sp, letterSpacing = (-1).sp,
                             modifier = Modifier.padding(top = 16.dp),
                         )
                         Text(
@@ -355,7 +355,7 @@ fun AuthScreen() {
                             OutlinedTextField(
                                 value = uname, onValueChange = { uname = it; error = null },
                                 label = { Text("Username") }, singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(18.dp),
                                 supportingText = { Text(USERNAME_RULE, fontSize = 11.sp) },
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Ascii,
@@ -368,7 +368,7 @@ fun AuthScreen() {
                         OutlinedTextField(
                             value = email, onValueChange = { email = it; error = null },
                             label = { Text("Email") }, singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(18.dp),
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Email,
                                 imeAction = ImeAction.Next,
@@ -379,7 +379,7 @@ fun AuthScreen() {
                         OutlinedTextField(
                             value = pass, onValueChange = { pass = it; error = null },
                             label = { Text("Kata sandi") }, singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(18.dp),
                             visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
                             trailingIcon = {
                                 IconButton(onClick = { showPass = !showPass }) {
@@ -411,14 +411,30 @@ fun AuthScreen() {
                         }
                         error?.let {
                             Text(
-                                it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
-                                modifier = Modifier.padding(top = 10.dp),
+                                it,
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp)
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .background(MaterialTheme.colorScheme.error.copy(alpha = .10f))
+                                    .padding(horizontal = 13.dp, vertical = 10.dp),
                             )
                         }
                         info?.let {
                             Text(
-                                it, color = Gabsy.Mute, fontSize = 13.sp,
-                                modifier = Modifier.padding(top = 10.dp),
+                                it,
+                                color = Gabsy.Accent,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp)
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .background(Gabsy.Accent.copy(alpha = .11f))
+                                    .padding(horizontal = 13.dp, vertical = 10.dp),
                             )
                         }
 
@@ -427,8 +443,8 @@ fun AuthScreen() {
                             onClick = { submit() },
                             enabled = !busy && !resetBusy && email.isNotBlank() && pass.length >= 6 &&
                                 (!register || unameOk(uname.trim())),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.fillMaxWidth().height(56.dp),
                         ) {
                             if (busy) {
                                 CircularProgressIndicator(
@@ -467,7 +483,7 @@ fun AuthScreen() {
 fun ProfileTab() {
     val user = Firebase.auth.currentUser
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Avatar(user?.email ?: "?", Color(0xFFFF9A62), Modifier.size(84.dp))
+        Avatar(user?.email ?: "?", Gabsy.Accent, Modifier.size(84.dp))
         Text(
             user?.email ?: "", fontWeight = FontWeight.Bold, fontSize = 16.sp,
             modifier = Modifier.padding(top = 14.dp),

@@ -1,6 +1,7 @@
 package id.kilau.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,6 +10,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,7 +60,7 @@ fun BubbleV2(room: RoomInfo, all: List<Msg>, m: Msg, mine: Boolean, group: Boole
         Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
             if (group && !mine && !sameAsNewer) {
                 Text(
-                    name, fontSize = 11.sp, color = Gabsy.Mute,
+                    name, fontSize = 11.sp, color = Gabsy.Accent2, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                     modifier = Modifier.padding(start = 6.dp, bottom = 2.dp),
                 )
             }
@@ -65,22 +68,33 @@ fun BubbleV2(room: RoomInfo, all: List<Msg>, m: Msg, mine: Boolean, group: Boole
                 Modifier
                     .widthIn(max = 270.dp)
                     .clip(
-                        if (mine) RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)
-                        else RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp)
+                        if (mine) RoundedCornerShape(23.dp, 23.dp, 7.dp, 23.dp)
+                        else RoundedCornerShape(23.dp, 23.dp, 23.dp, 7.dp)
                     )
-                    .background(if (mine) Gabsy.Ink else Gabsy.Panel)
+                    .background(
+                        if (mine) Brush.linearGradient(listOf(Gabsy.Accent, Gabsy.Accent2))
+                        else Brush.linearGradient(
+                            listOf(Gabsy.Panel.copy(alpha = .96f), Gabsy.Panel.copy(alpha = .96f)),
+                        ),
+                    )
+                    .border(
+                        1.dp,
+                        if (mine) Color.White.copy(alpha = .16f) else Gabsy.Edge,
+                        if (mine) RoundedCornerShape(23.dp, 23.dp, 7.dp, 23.dp)
+                        else RoundedCornerShape(23.dp, 23.dp, 23.dp, 7.dp),
+                    )
                     .pointerInput(m.id, mine) {
                         if (mine) detectTapGestures(onLongPress = { confirm = true })
                     }
-                    .padding(horizontal = 13.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
             ) {
                 Column {
-                    Text(m.text, color = if (mine) Gabsy.Bg else Gabsy.Ink, fontSize = 15.sp)
+                    Text(m.text, color = if (mine) Color.White else Gabsy.Ink, fontSize = 15.sp, lineHeight = 21.sp)
                     // Jam di dalam gelembung, pojok bawah — gaya WhatsApp/Instagram.
                     Text(
                         m.time?.let { timeFmt2.format(it) } ?: "",
                         fontSize = 10.sp,
-                        color = if (mine) Gabsy.Bg.copy(alpha = .55f) else Gabsy.Mute,
+                        color = if (mine) Color.White.copy(alpha = .72f) else Gabsy.Mute,
                         modifier = Modifier.align(Alignment.End).padding(top = 2.dp),
                     )
                 }
