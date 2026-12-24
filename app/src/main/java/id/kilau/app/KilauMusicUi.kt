@@ -624,7 +624,10 @@ fun MusicScreen(onExit: () -> Unit = {}) {
     LaunchedEffect(Unit) {
         if (MusicState.shelves.isEmpty()) MusicState.popular()
     }
-    LaunchedEffect(cur?.id) {
+    // Muat lirik setelah durasi lagu diketahui supaya pencocokan
+    // judul/artis/durasi akurat; kalau durasi baru muncul belakangan,
+    // efek ini jalan lagi dan lirik dimuat ulang dengan durasi.
+    LaunchedEffect(cur?.id, MusicState.durS > 0.0) {
         val t = cur ?: return@LaunchedEffect
         var waited = 0
         while (MusicState.durS <= 0.0 && waited < 6000) {

@@ -345,14 +345,62 @@ fun NowPlayingScreen() {
                             .border(1.dp, Color.White.copy(alpha = .15f), RoundedCornerShape(26.dp))
                             .padding(horizontal = 8.dp, vertical = 8.dp),
                     ) {
-                        LyricsArea(
-                            lines = lines,
-                            plain = LyricsState.plain,
-                            note = LyricsState.note,
-                            loading = LyricsState.loading,
-                            active = active,
-                            listState = listState,
-                        )
+                        Column(Modifier.fillMaxSize()) {
+                            Box(Modifier.fillMaxWidth().weight(1f)) {
+                                LyricsArea(
+                                    lines = lines,
+                                    plain = LyricsState.plain,
+                                    note = LyricsState.note,
+                                    loading = LyricsState.loading,
+                                    active = active,
+                                    listState = listState,
+                                )
+                            }
+                            if (lines.isNotEmpty()) {
+                                // Geser timing bila lirik telat/terlalu
+                                // cepat dari suara (intro video beda dari
+                                // versi rekaman). Tersimpan per lagu.
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 6.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "−0,5 dtk",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(Color.White.copy(alpha = .12f))
+                                            .clickable { LyricsState.adjustOffset(-500L) }
+                                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                                    )
+                                    Text(
+                                        "Timing " +
+                                            (if (MusicState.lyricOffsetMs >= 0) "+" else "") +
+                                            (MusicState.lyricOffsetMs / 1000.0).toString() +
+                                            " dtk",
+                                        color = Color.White.copy(alpha = .65f),
+                                        fontSize = 11.sp,
+                                        modifier = Modifier
+                                            .clickable { LyricsState.resetOffset() }
+                                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    )
+                                    Text(
+                                        "+0,5 dtk",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(Color.White.copy(alpha = .12f))
+                                            .clickable { LyricsState.adjustOffset(500L) }
+                                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 } else {
                     // Cover persegi proporsional: sisi mengikuti ruang
