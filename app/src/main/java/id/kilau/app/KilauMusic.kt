@@ -1438,6 +1438,12 @@ object MusicState {
         }
     }
 
+    // URL stream audio langsung untuk keperluan analisis beat template.
+    suspend fun directStreamUrl(id: String): String? =
+        withContext(Dispatchers.IO) {
+            runCatching { playerStream(safeId(id)).stream?.first }.getOrNull()
+        }
+
     fun play(list: List<Track>, i: Int) {
         if (i !in list.indices) return
         queue = list

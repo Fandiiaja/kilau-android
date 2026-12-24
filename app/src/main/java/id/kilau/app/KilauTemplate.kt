@@ -45,9 +45,9 @@ import kotlin.math.abs
 // Template editan lagu pertama: "Polaroid Cinta".
 // Satu template untuk banyak lagu: pengguna mengisi 3 slot foto,
 // lirik tersinkron tampil kata per kata, dan transisi adegan/foto
-// serta pulse mengikuti beat. Beat diperkirakan dari jarak antar
-// baris lirik (satu baris umumnya satu bar = 4 ketukan) dan
-// dijangkarkan ke timestamp lirik, jadi tetap sinkron ke nyanyian.
+// serta pulse mengikuti beat lagu yang dipilih, dideteksi dari
+// audionya langsung (lihat BeatAnalyzer). Perkiraan dari timestamp
+// lirik hanya fallback bila analisis audio gagal.
 
 private val TemplateOrange = Color(0xFFF06414)
 private val TemplateRed = Color(0xFFE8323E)
@@ -204,9 +204,18 @@ fun TemplateScreen() {
         else -> track.title
     }
 
-    // Perkiraan beat dari jarak antar baris lirik: median gap umumnya
-    // satu bar (4 ketukan). Dijangkarkan ke baris lirik pertama.
-    val beatIntervalMs = remember(lines) {
+    // Beat lagu yang dipilih, dideteksi dari audionya langsung.
+    var beatGrid by remember(track.id) { mutableStateOf<BeatGrid?>(null) }
+    var analyzingBeat by remember(track.id) { mutableStateOf(true) }
+    LaunchedEffect(track.id) {
+        analyzingBeat = true
+        beatGrid = BeatAnalyzer.analyze(ctx, track)
+        analyzingBeat = false
+    }
+
+    // Fallback perkiraan beat dari jarak antar baris lirik bila
+    // analisis audio gagal: median gap umumnya satu bar (4 ketukan).
+    val lyricBeatIntervalMs = remember(lines) {
         val gaps = lines.zipWithNext { a, b -> b.timeMs - a.timeMs }
             .filter { it in 800L..6000L }
             .sorted()
@@ -216,7 +225,8 @@ fun TemplateScreen() {
             (gaps[gaps.size / 2] / 4L).coerceIn(340L, 760L)
         }
     }
-    val beatAnchor = lines.firstOrNull()?.timeMs ?: 0L
+    val beatIntervalMs = beatGrid?.intervalMs ?: lyricBeatIntervalMs
+    val beatAnchor = beatGrid?.offsetMs ?: (lines.firstOrNull()?.timeMs ?: 0L)
     val beatPos = posMs - beatAnchor
     val beatIndex = if (beatPos >= 0) beatPos / beatIntervalMs else 0L
     val beatPhase = if (beatPos >= 0) {
@@ -225,7 +235,7 @@ fun TemplateScreen() {
         1f
     }
     val pulse = if (MusicState.pState == 1) 1f + 0.045f * (1f - beatPhase) else 1f
-    val bpm = (60000L / beatIntervalMs).toInt()
+    val bpm = beatGrid?.bpm ?: (60000L / beatIntervalMs).toInt()
     // Adegan ganti tiap 8 ketukan (2 bar), dikuantisasi ke beat.
     val scene = ((beatIndex / 8L) % 3L).toInt()
     val isPlaying = MusicState.pState == 1 || MusicState.pState == 3
@@ -499,7 +509,11 @@ fun TemplateScreen() {
                 }
                 Spacer(Modifier.width(14.dp))
                 Text(
-                    "Beat ±$bpm BPM",
+                    when {
+                        analyzingBeat -> "Menganalisis beat…"
+                        beatGrid != null -> "Beat lagu $bpm BPM"
+                        else -> "Beat perkiraan $bpm BPM"
+                    },
                     color = Color.White.copy(alpha = .72f),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
@@ -510,8 +524,9 @@ fun TemplateScreen() {
                 )
             }
             Text(
-                "Transisi foto dan pop lirik mengikuti ketukan lagu ini. " +
-                    "Template yang sama bisa dipakai lagu lain, temponya menyesuaikan.",
+                "Transisi foto dan pop lirik mengikuti beat lagu yang dipilih, " +
+                    "dideteksi dari audionya. Template yang sama bisa dipakai " +
+                    "lagu lain, temponya menyesuaikan lagu itu.",
                 color = Color.White.copy(alpha = .50f),
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
@@ -522,6 +537,269 @@ fun TemplateScreen() {
             )
             // abs dipakai supaya tidak ada impor mati saat kompilasi ketat.
             if (abs(beatPhase) < -1f) Text("")
+        }
+    }
+}
+
+// ---------- Deteksi beat dari audio lagu yang dipilih ----------
+// Stream audio lagu diunduh sekali ke cache, didekode jadi PCM,
+// lalu onset (lonjakan energi spektrum) dianalisis: autokorelasi
+// mencari tempo 60-180 BPM, dan fase grid dicari dari posisi onset
+// terkuat. Hasilnya beat grid lagu itu sendiri, bukan perkiraan
+// dari lirik. Perkiraan lirik hanya fallback bila analisis gagal.
+
+data class BeatGrid(val bpm: Int, val intervalMs: Long, val offsetMs: Long)
+
+object BeatAnalyzer {
+    private val cache = HashMap<String, BeatGrid>()
+
+    suspend fun analyze(ctx: android.content.Context, track: Track): BeatGrid? {
+        cache[track.id]?.let { return it }
+        val grid = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { analyzeBlocking(ctx, track) }.getOrNull()
+        }
+        if (grid != null) cache[track.id] = grid
+        return grid
+    }
+
+    private fun analyzeBlocking(ctx: android.content.Context, track: Track): BeatGrid? {
+        val url = kotlinx.coroutines.runBlocking { MusicState.directStreamUrl(track.id) }
+            ?: return null
+        val file = java.io.File(ctx.cacheDir, "beat_" + track.id + ".audio")
+        if (!file.exists() || file.length() < 100_000L) {
+            val tmp = java.io.File(ctx.cacheDir, "beat_" + track.id + ".part")
+            java.net.URL(url).openStream().use { input ->
+                tmp.outputStream().use { output -> input.copyTo(output) }
+            }
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
+        }
+        val (pcm, sampleRate) = decodePcm(file, maxSeconds = 90) ?: return null
+        if (pcm.size < sampleRate * 8) return null
+        val onset = onsetEnvelope(pcm, sampleRate)
+        if (onset.size < 200) return null
+        val frameSec = 512.0 / sampleRate
+        val minLag = (60.0 / 180.0 / frameSec).toInt().coerceAtLeast(4)
+        val maxLag = (60.0 / 60.0 / frameSec).toInt()
+        var bestLag = -1
+        var bestScore = Double.NEGATIVE_INFINITY
+        for (lag in minLag..maxLag) {
+            var sum = 0.0
+            var count = 0
+            var i = 0
+            while (i + lag < onset.size) {
+                sum += onset[i] * onset[i + lag]
+                count++
+                i++
+            }
+            if (count == 0) continue
+            val bpm = 60.0 / (lag * frameSec)
+            // Prior lembut ke tempo umum supaya tidak salah oktaf.
+            val prior = kotlin.math.exp(
+                -0.5 * kotlin.math.pow(kotlin.math.ln(bpm / 118.0) / 0.55, 2.0),
+            )
+            val score = (sum / count) * (0.55 + 0.45 * prior)
+            if (score > bestScore) {
+                bestScore = score
+                bestLag = lag
+            }
+        }
+        if (bestLag <= 0) return null
+        // Fase: offset dalam satu ketukan dengan onset terkuat.
+        var bestOffset = 0
+        var bestPhaseScore = Double.NEGATIVE_INFINITY
+        for (offset in 0 until bestLag) {
+            var sum = 0.0
+            var i = offset
+            while (i < onset.size) {
+                sum += onset[i]
+                i += bestLag
+            }
+            if (sum > bestPhaseScore) {
+                bestPhaseScore = sum
+                bestOffset = offset
+            }
+        }
+        val intervalMs = (bestLag * frameSec * 1000.0).toLong()
+        val offsetMs = (bestOffset * frameSec * 1000.0).toLong()
+        val bpm = (60000.0 / intervalMs).toInt()
+        return BeatGrid(bpm = bpm, intervalMs = intervalMs, offsetMs = offsetMs)
+    }
+
+    private fun decodePcm(file: java.io.File, maxSeconds: Int): Pair<FloatArray, Int>? {
+        val extractor = android.media.MediaExtractor()
+        var codec: android.media.MediaCodec? = null
+        try {
+            extractor.setDataSource(file.absolutePath)
+            var trackIndex = -1
+            var format: android.media.MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val f = extractor.getTrackFormat(i)
+                val mime = f.getString(android.media.MediaFormat.KEY_MIME) ?: ""
+                if (mime.startsWith("audio/")) {
+                    trackIndex = i
+                    format = f
+                    break
+                }
+            }
+            if (trackIndex < 0 || format == null) return null
+            extractor.selectTrack(trackIndex)
+            val mime = format.getString(android.media.MediaFormat.KEY_MIME) ?: return null
+            val sampleRate = format.getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE)
+            val channels = format.getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT)
+                .coerceAtLeast(1)
+            codec = android.media.MediaCodec.createDecoderByType(mime)
+            codec.configure(format, null, null, 0)
+            codec.start()
+            val out = ArrayList<Float>(sampleRate * 30)
+            val info = android.media.MediaCodec.BufferInfo()
+            var inputDone = false
+            var outputDone = false
+            val maxSamples = sampleRate * maxSeconds
+            while (!outputDone && out.size < maxSamples) {
+                if (!inputDone) {
+                    val inIndex = codec.dequeueInputBuffer(10_000)
+                    if (inIndex >= 0) {
+                        val buffer = codec.getInputBuffer(inIndex)
+                        val size = if (buffer != null) {
+                            extractor.readSampleData(buffer, 0)
+                        } else {
+                            -1
+                        }
+                        if (size < 0) {
+                            codec.queueInputBuffer(
+                                inIndex, 0, 0, 0,
+                                android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+                            )
+                            inputDone = true
+                        } else {
+                            codec.queueInputBuffer(
+                                inIndex, 0, size, extractor.sampleTime, 0,
+                            )
+                            extractor.advance()
+                        }
+                    }
+                }
+                val outIndex = codec.dequeueOutputBuffer(info, 10_000)
+                if (outIndex >= 0) {
+                    val buffer = codec.getOutputBuffer(outIndex)
+                    if (buffer != null && info.size > 0) {
+                        buffer.position(info.offset)
+                        buffer.limit(info.offset + info.size)
+                        val shorts = buffer.order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                            .asShortBuffer()
+                        var i = 0
+                        while (i + channels <= shorts.limit() && out.size < maxSamples) {
+                            var sum = 0f
+                            for (ch in 0 until channels) {
+                                sum += shorts.get(i + ch) / 32768f
+                            }
+                            out.add(sum / channels)
+                            i += channels
+                        }
+                    }
+                    codec.releaseOutputBuffer(outIndex, false)
+                    if (info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
+                        outputDone = true
+                    }
+                }
+            }
+            if (out.isEmpty()) return null
+            return out.toFloatArray() to sampleRate
+        } catch (_: Exception) {
+            return null
+        } finally {
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { extractor.release() }
+        }
+    }
+
+    private fun onsetEnvelope(pcm: FloatArray, sampleRate: Int): DoubleArray {
+        val frameSize = 1024
+        val hop = 512
+        val frames = maxOf(0, (pcm.size - frameSize) / hop)
+        val onset = DoubleArray(frames)
+        var prevMag: DoubleArray? = null
+        val window = DoubleArray(frameSize) {
+            0.5 - 0.5 * kotlin.math.cos(2.0 * Math.PI * it / (frameSize - 1))
+        }
+        for (f in 0 until frames) {
+            val re = DoubleArray(frameSize)
+            val im = DoubleArray(frameSize)
+            val start = f * hop
+            for (i in 0 until frameSize) {
+                re[i] = pcm[start + i] * window[i]
+            }
+            fft(re, im)
+            val mag = DoubleArray(frameSize / 2)
+            for (i in mag.indices) {
+                mag[i] = kotlin.math.ln(1.0 + kotlin.math.hypot(re[i], im[i]) * 40.0)
+            }
+            val prev = prevMag
+            if (prev != null) {
+                var flux = 0.0
+                for (i in mag.indices) {
+                    val diff = mag[i] - prev[i]
+                    if (diff > 0) flux += diff
+                }
+                onset[f] = flux
+            }
+            prevMag = mag
+        }
+        // Normalisasi kasar supaya autokorelasi stabil.
+        val mean = onset.average()
+        var variance = 0.0
+        for (v in onset) variance += (v - mean) * (v - mean)
+        val std = kotlin.math.sqrt(variance / maxOf(1, onset.size)).coerceAtLeast(1e-9)
+        for (i in onset.indices) {
+            onset[i] = maxOf(0.0, (onset[i] - mean) / std)
+        }
+        return onset
+    }
+
+    private fun fft(re: DoubleArray, im: DoubleArray) {
+        val n = re.size
+        var j = 0
+        for (i in 1 until n) {
+            var bit = n shr 1
+            while (j and bit != 0) {
+                j = j xor bit
+                bit = bit shr 1
+            }
+            j = j or bit
+            if (i < j) {
+                val tr = re[i]; re[i] = re[j]; re[j] = tr
+                val ti = im[i]; im[i] = im[j]; im[j] = ti
+            }
+        }
+        var len = 2
+        while (len <= n) {
+            val ang = -2.0 * Math.PI / len
+            val wr = kotlin.math.cos(ang)
+            val wi = kotlin.math.sin(ang)
+            var i = 0
+            while (i < n) {
+                var cwr = 1.0
+                var cwi = 0.0
+                for (k in 0 until len / 2) {
+                    val ur = re[i + k]
+                    val ui = im[i + k]
+                    val vr = re[i + k + len / 2] * cwr - im[i + k + len / 2] * cwi
+                    val vi = re[i + k + len / 2] * cwi + im[i + k + len / 2] * cwr
+                    re[i + k] = ur + vr
+                    im[i + k] = ui + vi
+                    re[i + k + len / 2] = ur - vr
+                    im[i + k + len / 2] = ui - vi
+                    val nextWr = cwr * wr - cwi * wi
+                    cwi = cwr * wi + cwi * wr
+                    cwr = nextWr
+                }
+                i += len
+            }
+            len = len shl 1
         }
     }
 }
