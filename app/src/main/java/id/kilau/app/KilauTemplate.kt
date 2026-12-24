@@ -597,9 +597,8 @@ object BeatAnalyzer {
             if (count == 0) continue
             val bpm = 60.0 / (lag * frameSec)
             // Prior lembut ke tempo umum supaya tidak salah oktaf.
-            val prior = kotlin.math.exp(
-                -0.5 * kotlin.math.pow(kotlin.math.ln(bpm / 118.0) / 0.55, 2.0),
-            )
+            val logRatio = kotlin.math.ln(bpm / 118.0) / 0.55
+            val prior = kotlin.math.exp(-0.5 * logRatio * logRatio)
             val score = (sum / count) * (0.55 + 0.45 * prior)
             if (score > bestScore) {
                 bestScore = score
