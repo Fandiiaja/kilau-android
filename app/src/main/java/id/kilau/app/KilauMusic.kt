@@ -955,7 +955,6 @@ object MusicState {
     @Volatile var ready = false
     @Volatile var pending: String? = null
     var nowPlayingOpen by mutableStateOf(false)
-    var templateOpen by mutableStateOf(false)
     var shelves by mutableStateOf<List<Shelf>>(emptyList())
     var shuffle by mutableStateOf(false)
     // Diagnostik singkat untuk pemilik app: mesin mana yang aktif dan
@@ -1438,12 +1437,6 @@ object MusicState {
         }
     }
 
-    // URL stream audio langsung untuk keperluan analisis beat template.
-    suspend fun directStreamUrl(id: String): String? =
-        withContext(Dispatchers.IO) {
-            runCatching { playerStream(safeId(id)).stream?.first }.getOrNull()
-        }
-
     fun play(list: List<Track>, i: Int) {
         if (i !in list.indices) return
         queue = list
@@ -1875,7 +1868,6 @@ object MusicState {
         posMs = 0L
         durS = 0.0
         nowPlayingOpen = false
-        templateOpen = false
         appCtx?.let { KilauMusicService.stop(it) }
     }
 

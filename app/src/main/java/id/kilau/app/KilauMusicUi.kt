@@ -670,7 +670,6 @@ fun MusicScreen(onExit: () -> Unit = {}) {
 
     BackHandler(enabled = true) {
         when {
-            MusicState.templateOpen -> MusicState.templateOpen = false
             MusicState.nowPlayingOpen -> MusicState.nowPlayingOpen = false
             else -> onExit()
         }
@@ -779,17 +778,6 @@ fun MusicScreen(onExit: () -> Unit = {}) {
         NowPlayingScreen()
     }
 
-    AnimatedVisibility(
-        visible = MusicState.templateOpen,
-        enter = slideInVertically(
-            animationSpec = tween(300, easing = FastOutSlowInEasing),
-        ) { it } + fadeIn(tween(220)),
-        exit = slideOutVertically(
-            animationSpec = tween(260, easing = FastOutSlowInEasing),
-        ) { it } + fadeOut(tween(180)),
-    ) {
-        TemplateScreen()
-    }
 
     }
 }

@@ -322,7 +322,6 @@ fun KilauApp() {
             // terbuka, karena itu menyembunyikan navbar tanpa jalan keluar.
             LaunchedEffect(Unit) {
                 MusicState.nowPlayingOpen = false
-                MusicState.templateOpen = false
             }
              Box(Modifier.fillMaxSize().imePadding()) {
                 // Pemutar YouTube (WebView 1dp) di-host DI ATAS semua tab:
@@ -340,7 +339,7 @@ fun KilauApp() {
                 }
                              PeopleHost(); PostViewerHost()
                 AnimatedVisibility(
-                    visible = !imeShown() && !MusicState.nowPlayingOpen && !MusicState.templateOpen && tab != 1,
+                    visible = !imeShown() && !MusicState.nowPlayingOpen && tab != 1,
                     modifier = Modifier.align(Alignment.BottomCenter),
                     enter = slideInVertically { it } + fadeIn(),
                     exit = slideOutVertically { it } + fadeOut(),
