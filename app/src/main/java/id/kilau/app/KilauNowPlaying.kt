@@ -219,12 +219,19 @@ fun NowPlayingScreen() {
                     ),
             )
         } else if (thumb != null) {
-            Image(
-                bitmap = thumb,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.matchParentSize(),
-            )
+            Box(Modifier.matchParentSize().background(Color.Black)) {
+                Image(
+                    bitmap = thumb,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 84.dp, start = 22.dp, end = 22.dp)
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(22.dp)),
+                )
+            }
         } else {
             Box(
                 Modifier

@@ -968,6 +968,7 @@ object MusicState {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var radioOrder: List<Track> = emptyList()
     private val radioSeeds = HashSet<String>()
+    private var radioGen = 0
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val cache = HashMap<String, List<Track>>()
     // direct = stream langsung sudah prepared & siap bunyi.
@@ -1485,27 +1486,39 @@ object MusicState {
         durS = 0.0
         radioOrder = emptyList()
         radioSeeds.clear()
+        val gen = ++radioGen
         LyricsState.reset()
         load(t.id)
         startWatchdog()
-        scope.launch { extendRadio(t) }
+        scope.launch { extendRadio(t, gen) }
     }
 
     // Ambil "My Mix" dari YouTube untuk lagu benih, tambahkan ke antrian.
-    private suspend fun extendRadio(seed: Track) {
+    private suspend fun extendRadio(seed: Track, gen: Int = radioGen) {
         if (!radioSeeds.add(seed.id)) return
         try {
             val radio = withContext(Dispatchers.IO) {
                 parseRadio(httpPost("next", itBody(videoId = seed.id)), seed.id)
             }
+            // Radio dari lagu lama yang sudah diganti pengguna tidak
+            // boleh menempel ke antrian lagu baru; itu yang membuat
+            // lagu sebelumnya tiba-tiba muncul lagi di antrian.
+            if (gen != radioGen) return
             if (radio.isEmpty()) return
             radioOrder = radioOrder + radio
             val played = queue.take(qIndex + 1)
-            val playedIds = played.map { it.id }.toSet()
+            val queuedIds = queue.map { it.id }.toHashSet()
+            val queuedTitles = queue.map {
+                (it.title + "|" + it.channel).lowercase()
+            }.toHashSet()
             val rest = ArrayList(queue.drop(qIndex + 1))
-            val restIds = rest.map { it.id }.toHashSet()
             for (t in radio) {
-                if (t.id !in playedIds && restIds.add(t.id)) rest.add(t)
+                val key = (t.title + "|" + t.channel).lowercase()
+                if (t.id !in queuedIds && key !in queuedTitles) {
+                    queuedIds.add(t.id)
+                    queuedTitles.add(key)
+                    rest.add(t)
+                }
             }
             queue = played + (if (shuffle) rest.shuffled() else rest.toList())
         } catch (_: Exception) {
@@ -1527,7 +1540,17 @@ object MusicState {
     }
 
     fun next() {
-        val n = qIndex + 1
+        var n = qIndex + 1
+        val cur = current
+        if (cur != null) {
+            val curKey = (cur.title + "|" + cur.channel).lowercase()
+            while (n < queue.size &&
+                (queue[n].id == cur.id ||
+                    (queue[n].title + "|" + queue[n].channel).lowercase() == curKey)
+            ) {
+                n++
+            }
+        }
         if (n < queue.size) {
             play(queue, n)
         } else {
@@ -1536,7 +1559,14 @@ object MusicState {
             current?.let { c ->
                 scope.launch {
                     extendRadio(c)
-                    val n2 = qIndex + 1
+                    var n2 = qIndex + 1
+                    val curKey = (c.title + "|" + c.channel).lowercase()
+                    while (n2 < queue.size &&
+                        (queue[n2].id == c.id ||
+                            (queue[n2].title + "|" + queue[n2].channel).lowercase() == curKey)
+                    ) {
+                        n2++
+                    }
                     if (n2 in queue.indices && current?.id == c.id) play(queue, n2)
                 }
             }
