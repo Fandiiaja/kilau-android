@@ -39,10 +39,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        // Tidak lagi menjeda musik saat keluar aplikasi: kalau sedang
-        // memutar (atau buffering), nyalakan foreground service agar lagu
-        // lanjut di background dengan notifikasi + kontrol media.
-        if (MusicState.pState == 1 || MusicState.pState == 3) KilauMusicService.start(this)
+        // Tidak menjeda musik saat keluar aplikasi. onAppBackground
+        // memastikan foreground service jalan (termasuk saat lagu masih
+        // loading) agar lagu lanjut di background dengan notifikasi +
+        // kontrol media. Dulu di sini hanya pState 1/3 yang dicek,
+        // jadi keluar app tepat saat lagu loading bisa membuat service
+        // tidak pernah menyala dan musik mati di background.
+        MusicState.onAppBackground()
     }
 
     override fun onNewIntent(intent: Intent) {
