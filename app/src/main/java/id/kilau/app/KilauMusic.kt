@@ -444,55 +444,161 @@ object MusicHistory {
     }
 }
 
-// ---------- Stream audio langsung (client ANDROID_MUSIC) ----------
-// Ambil URL audio-only (m4a ±128 kbps ≈ 16 KB/s) langsung dari InnerTube —
-// jauh lebih ringan untuk jaringan lambat daripada stream video di pemutar
-// WebView, dan tidak bisa dipotong YouTube seperti embed. Mengembalikan
-// null kalau YouTube menolak (login/poToken) — pemakai lalu jatuh ke
-// pemutar WebView seperti biasa.
+// ---------- Stream audio langsung (InnerTube, beberapa client) ----------
+// Ambil URL audio-only (m4a <=160 kbps) langsung dari InnerTube — jauh
+// lebih ringan untuk jaringan lambat daripada stream video di pemutar
+// WebView, dan tidak bisa dipotong YouTube seperti embed.
+//
+// Satu client saja tidak cukup: ANDROID_MUSIC bisa ditolak
+// (LOGIN_REQUIRED/poToken) untuk lagu tertentu padahal client lain
+// masih mengembalikan URL langsung. Jadi coba berurutan
+// ANDROID_MUSIC -> ANDROID_VR -> IOS, berhenti di yang pertama
+// berhasil. Header client-name/version dan User-Agent dibuat konsisten
+// per client. Timeout per percobaan dibatasi supaya total waktu cari
+// stream tetap wajar. Bila semua gagal, alasan terakhir
+// (playabilityStatus/HTTP) dikembalikan untuk ditampilkan di diag —
+// tanpa pernah menampilkan API key.
 
-// Mengembalikan URL + bitrate (bps) format terpilih, atau null.
-private fun playerStream(id: String): Pair<String, Int>? {
+// Hasil pencarian stream: stream = URL + bitrate (bps) bila berhasil;
+// failure = alasan singkat kegagalan terakhir bila tidak.
+private class StreamResult(
+    val stream: Pair<String, Int>?,
+    val failure: String?,
+)
+
+private class StreamClient(
+    val label: String,
+    val host: String,
+    val clientName: String,
+    val clientVersion: String,
+    val clientId: String,
+    val userAgent: String,
+    val timeoutMs: Int,
+    val extraClientFields: Map<String, Any> = emptyMap(),
+)
+
+private val STREAM_CLIENTS = listOf(
+    StreamClient(
+        label = "ANDROID_MUSIC",
+        host = "music.youtube.com",
+        clientName = "ANDROID_MUSIC",
+        clientVersion = "8.25.52",
+        clientId = "21",
+        userAgent = "com.google.android.apps.youtube.music/8.25.52 " +
+            "(Linux; U; Android 14) gzip",
+        timeoutMs = 8_000,
+    ),
+    StreamClient(
+        label = "ANDROID_VR",
+        host = "www.youtube.com",
+        clientName = "ANDROID_VR",
+        clientVersion = "1.65.10",
+        clientId = "28",
+        userAgent = "com.google.android.apps.youtube.vr.oculus/1.65.10 " +
+            "(Linux; U; Android 12L) gzip",
+        timeoutMs = 6_000,
+        extraClientFields = mapOf(
+            "deviceMake" to "Oculus",
+            "deviceModel" to "Quest 3",
+            "androidSdkVersion" to 32,
+            "osName" to "Android",
+            "osVersion" to "12L",
+        ),
+    ),
+    StreamClient(
+        label = "IOS",
+        host = "www.youtube.com",
+        clientName = "IOS",
+        clientVersion = "19.45.4",
+        clientId = "5",
+        userAgent = "com.google.ios.youtube/19.45.4 " +
+            "(iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X)",
+        timeoutMs = 6_000,
+        extraClientFields = mapOf(
+            "deviceMake" to "Apple",
+            "deviceModel" to "iPhone16,2",
+            "osName" to "iOS",
+            "osVersion" to "18.1.0",
+        ),
+    ),
+)
+
+private fun playerStream(id: String): StreamResult {
     val key = BuildConfig.YT_KEY
-    if (key.isBlank()) return null
+    if (key.isBlank()) return StreamResult(null, "API key kosong")
+    var lastFailure = "tidak diketahui"
+    for (client in STREAM_CLIENTS) {
+        val result = playerStreamWithClient(id, key, client)
+        if (result.stream != null) return result
+        if (!result.failure.isNullOrBlank()) lastFailure = result.failure
+    }
+    return StreamResult(null, lastFailure)
+}
+
+private fun playerStreamWithClient(
+    id: String,
+    key: String,
+    client: StreamClient,
+): StreamResult {
+    val clientJson = JSONObject()
+        .put("clientName", client.clientName)
+        .put("clientVersion", client.clientVersion)
+        .put("hl", "id")
+        .put("gl", "ID")
+    for ((k, v) in client.extraClientFields) clientJson.put(k, v)
     val body = JSONObject()
         .put("videoId", id)
         .put("contentCheckOk", true)
-        .put(
-            "context",
-            JSONObject().put(
-                "client",
-                JSONObject()
-                    .put("clientName", "ANDROID_MUSIC")
-                    .put("clientVersion", "8.25.52")
-                    .put("hl", "id")
-                    .put("gl", "ID"),
-            ),
-        )
+        .put("context", JSONObject().put("client", clientJson))
     return try {
-        val c = URL("https://music.youtube.com/youtubei/v1/player?key=$key&prettyPrint=false")
-            .openConnection() as HttpURLConnection
+        val c = URL(
+            "https://${client.host}/youtubei/v1/player" +
+                "?key=$key&prettyPrint=false"
+        ).openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"
-            c.connectTimeout = 10000
-            c.readTimeout = 10000
+            c.connectTimeout = client.timeoutMs
+            c.readTimeout = client.timeoutMs
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
-            c.setRequestProperty("User-Agent", "com.google.android.apps.youtube.music/8.25.52 (Linux; U; Android 14) gzip")
+            c.setRequestProperty("User-Agent", client.userAgent)
             c.setRequestProperty("X-Goog-Api-Format-Version", "1")
-            c.setRequestProperty("X-YouTube-Client-Name", "21")
-            c.setRequestProperty("X-YouTube-Client-Version", "8.25.52")
+            c.setRequestProperty("X-YouTube-Client-Name", client.clientId)
+            c.setRequestProperty("X-YouTube-Client-Version", client.clientVersion)
             c.outputStream.use { it.write(body.toString().toByteArray()) }
-            if (c.responseCode !in 200..299) return null
+            val code = c.responseCode
+            if (code !in 200..299) {
+                return StreamResult(null, "HTTP $code (${client.label})")
+            }
             val j = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-            if (j.optJSONObject("playabilityStatus")?.optString("status") != "OK") return null
+            val playability = j.optJSONObject("playabilityStatus")
+            val status = playability?.optString("status", "") ?: ""
+            if (status != "OK") {
+                // Alasan singkat untuk diag, mis.
+                // "LOGIN_REQUIRED: Sign in to confirm..." — dipotong
+                // dan dibersihkan supaya muat di teks diagnostik.
+                val reason = playability?.optString("reason", "")
+                    ?.replace(Regex("\s+"), " ")?.trim()?.take(70).orEmpty()
+                val detail = listOf(status, reason)
+                    .filter { it.isNotBlank() }.joinToString(": ")
+                return StreamResult(
+                    null,
+                    (detail.ifBlank { "ditolak YouTube" }) +
+                        " (${client.label})",
+                )
+            }
             val formats = j.optJSONObject("streamingData")
-                ?.optJSONArray("adaptiveFormats") ?: return null
+                ?.optJSONArray("adaptiveFormats")
+                ?: return StreamResult(
+                    null, "tanpa streamingData (${client.label})"
+                )
             // Pilih bitrate tertinggi yang <=160 kbps supaya stabil di
             // jaringan pas-pasan / layar mati; bitrate tertinggi (mis.
             // 256 kbps) gampang buffering berulang yang terasa seperti
             // ke-pause terus. Kalau semua di atas 160, ambil yang
             // terendah di atasnya; format tanpa bitrate jadi cadangan.
+            // Format yang URL-nya tidak langsung tersedia
+            // (signatureCipher) dilewati: tidak bisa diputar apa adanya.
             var bestUnder: Pair<String, Int>? = null
             var bestOver: Pair<String, Int>? = null
             var fallback: Pair<String, Int>? = null
@@ -513,12 +619,23 @@ private fun playerStream(id: String): Pair<String, Int>? {
                     fallback == null -> fallback = u to 0
                 }
             }
-            bestUnder ?: bestOver ?: fallback
+            val picked = bestUnder ?: bestOver ?: fallback
+            if (picked != null) {
+                StreamResult(picked, null)
+            } else {
+                StreamResult(
+                    null,
+                    "OK tapi tanpa URL audio langsung (${client.label})",
+                )
+            }
         } finally {
             c.disconnect()
         }
-    } catch (_: Exception) {
-        null
+    } catch (e: Exception) {
+        StreamResult(
+            null,
+            "jaringan ${e.javaClass.simpleName} (${client.label})",
+        )
     }
 }
 
@@ -658,7 +775,7 @@ object MusicState {
                             val gen = ++loadGen
                             loadJob = scope.launch {
                                 val stream = withContext(Dispatchers.IO) {
-                                    runCatching { playerStream(safeId(t.id)) }.getOrNull()
+                                    runCatching { playerStream(safeId(t.id)) }.getOrNull()?.stream
                                 }
                                 if (gen != loadGen || current?.id != t.id || !wantPlay) return@launch
                                 if (stream != null) {
@@ -684,7 +801,7 @@ object MusicState {
                             val gen = ++loadGen
                             loadJob = scope.launch {
                                 val stream = withContext(Dispatchers.IO) {
-                                    runCatching { playerStream(safeId(t.id)) }.getOrNull()
+                                    runCatching { playerStream(safeId(t.id)) }.getOrNull()?.stream
                                 }
                                 if (gen != loadGen || current?.id != t.id || !wantPlay) return@launch
                                 if (stream != null) {
@@ -723,7 +840,31 @@ object MusicState {
         if (am == null) am = appCtx?.getSystemService(AudioManager::class.java)
     }
 
+    // Kepemilikan audio focus PER MESIN — ini akar loop pause <1 detik
+    // yang dilaporkan pengguna (diag bergantian "audio focus hilang"
+    // dan "WebView berhenti sendiri"):
+    //  - Mesin stream langsung (MediaPlayer): APLIKASI yang memegang
+    //    audio focus lewat focusDirect(), listener ini yang menjeda.
+    //  - Mesin WebView: Chromium meminta audio focus SENDIRI saat
+    //    video YouTube bunyi. Kalau aplikasi juga memegang focus,
+    //    sistem mengirim AUDIOFOCUS_LOSS ke listener ini begitu
+    //    WebView mulai bunyi -> pauseNow() -> gpPause(). Tekan play
+    //    -> aplikasi minta focus lagi -> gpPlay() -> WebView minta
+    //    focus lagi -> LOSS lagi -> pause. Berulang terus, di semua
+    //    output (speaker/Bluetooth/kabel).
+    // Jadi listener ini HANYA bertindak untuk mesin direct. Untuk
+    // WebView, focus dilepas (abandonFocus di webLoad) dan Chromium
+    // yang mengelolanya; bila aplikasi lain benar-benar mengambil
+    // alih, WebView akan pause dan jalur pemulihan auto-pause
+    // (batas 3x + cooldown) yang menangani.
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (!usingDirect) {
+            // Bukan mesin kita yang memegang focus. Jangan pauseNow,
+            // jangan diag "aplikasi lain" yang menyesatkan. GAIN yang
+            // nyasar ke sini juga tidak boleh membunyikan apa-apa.
+            resumeOnFocus = false
+            return@OnAudioFocusChangeListener
+        }
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 // Termasuk saat masih buffering/loading (wantPlay true
@@ -763,10 +904,13 @@ object MusicState {
         }
     }
 
-    // Pegang audio focus saat lagu diputar: (1) etika app musik, (2) ROM
-    // seperti MIUI hanya mengizinkan audio bertahan di background untuk
-    // app yang memegang fokus audio.
-    private fun focus() {
+    // Minta audio focus HANYA untuk mesin stream langsung: (1) etika
+    // app musik, (2) ROM seperti MIUI/XOS hanya mengizinkan audio
+    // bertahan di background untuk app yang memegang fokus audio.
+    // JANGAN panggil ini untuk mesin WebView atau saat stream masih
+    // dicari — Chromium meminta focus sendiri dan keduanya akan
+    // berebut (lihat catatan di focusListener).
+    private fun focusDirect() {
         val a = am ?: return
         runCatching {
             val req = focusReq ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -790,6 +934,16 @@ object MusicState {
         }
     }
 
+    // Lepas audio focus aplikasi. Wajib saat beralih ke mesin WebView
+    // supaya Chromium bisa memegang focus tanpa dilawan listener
+    // aplikasi. Objek request disimpan untuk dipakai lagi saat
+    // kembali ke stream langsung; melepas request yang sedang tidak
+    // dipegang tidak berbahaya.
+    private fun abandonFocus() {
+        val req = focusReq ?: return
+        runCatching { am?.abandonAudioFocusRequest(req) }
+    }
+
     fun load(id: String, startSec: Double = 0.0) {
         val s = safeId(id)
         val gen = ++loadGen
@@ -800,9 +954,12 @@ object MusicState {
         // Mesin utama: stream audio langsung. Kalau YouTube menolak
         // (login/poToken), jatuh otomatis ke pemutar WebView iframe.
         loadJob = scope.launch {
-            val stream = withContext(Dispatchers.IO) { runCatching { playerStream(s) }.getOrNull() }
+            val hasil = withContext(Dispatchers.IO) {
+                runCatching { playerStream(s) }.getOrNull()
+            }
             if (gen != loadGen || current?.id != id) return@launch
             val atSec = pendingSeekSec ?: 0.0
+            val stream = hasil?.stream
             if (stream != null) {
                 startDirect(id, stream.first, atSec, stream.second / 1000)
                 diag = directDiag()
@@ -816,7 +973,11 @@ object MusicState {
                     "mesin: WebView embed — API key kosong di build ini " +
                         "(build ${BuildConfig.BUILD_NUMBER}), background rawan mati"
                 } else {
-                    "mesin: WebView embed (stream langsung ditolak YouTube, " +
+                    // Sebut alasan terakhir dari YouTube (mis.
+                    // LOGIN_REQUIRED) supaya kegagalan berikutnya
+                    // langsung terdiagnosis, bukan sekadar "ditolak".
+                    "mesin: WebView embed (stream langsung gagal: " +
+                        "${hasil?.failure ?: "tidak diketahui"}, " +
                         "build ${BuildConfig.BUILD_NUMBER})"
                 }
                 webLoad(s, atSec)
@@ -829,6 +990,12 @@ object MusicState {
     private fun webLoad(s: String, startSec: Double = 0.0) {
         direct = false
         usingDirect = false
+        // Beralih ke WebView: lepas audio focus aplikasi SEBELUM video
+        // dimuat/dibunyikan, supaya permintaan focus dari Chromium
+        // tidak dibalas AUDIOFOCUS_LOSS ke listener aplikasi yang
+        // lalu menjeda lagu yang baru mulai (<1 detik).
+        resumeOnFocus = false
+        abandonFocus()
         pendingSeekSec = if (startSec > 0) startSec else null
         wakeWeb()
         if (ready) {
@@ -858,8 +1025,14 @@ object MusicState {
         usingDirect = true
         streamKbps = kbps
         pendingSeekSec = if (startSec > 0) startSec else null
-        // Diamkan WebView supaya tidak dobel bunyi.
-        js("gpPause()")
+        // Hentikan video WebView SEPENUHNYA (bukan hanya pause) supaya
+        // tidak dobel bunyi dan WebView yang ter-pause tidak ikut
+        // meminta/memegang audio focus + media session melawan
+        // MediaPlayer. usingDirect sudah true di atas, jadi event
+        // state dari stop ini diabaikan PlayerBridge. Beralih kembali
+        // ke WebView tetap bisa: webLoad memuat lagu dari posisi
+        // terakhir dengan gpLoad.
+        js("gpStop()")
         val m = MediaPlayer()
         try {
             m.setAudioAttributes(
@@ -913,7 +1086,9 @@ object MusicState {
             posMs = (atSec * 1000).toLong()
             posAt = System.currentTimeMillis()
             if (wantPlay) {
-                focus()
+                // Mesin direct siap bunyi: di sinilah aplikasi meminta
+                // audio focus (bukan di play/resume generik).
+                focusDirect()
                 runCatching { mm.start() }
                 pState = 1
                 startService()
@@ -977,7 +1152,9 @@ object MusicState {
         webRecoveryJob?.cancel()
         resumeOnFocus = false
         wantPlay = true
-        focus()
+        // TIDAK minta audio focus di sini: mesin belum tentu direct.
+        // Focus diminta di onPrepared bila stream langsung, atau
+        // dipegang Chromium sendiri bila jatuh ke WebView.
         // Service dinyalakan SEKARANG selagi app masih di foreground
         // (termasuk saat lagu masih loading), supaya tidak perlu
         // startForegroundService dari background yang bisa ditolak.
@@ -1001,7 +1178,9 @@ object MusicState {
         webRecoveryJob?.cancel()
         resumeOnFocus = false
         wantPlay = true
-        focus()
+        // TIDAK minta audio focus di sini: mesin belum tentu direct.
+        // Focus diminta di onPrepared bila stream langsung, atau
+        // dipegang Chromium sendiri bila jatuh ke WebView.
         // Service dinyalakan SEKARANG selagi app masih di foreground
         // (termasuk saat lagu masih loading), supaya tidak perlu
         // startForegroundService dari background yang bisa ditolak.
@@ -1133,7 +1312,9 @@ object MusicState {
         // Play manual = niat baru pengguna; batas pemulihan otomatis
         // WebView boleh mulai dari nol lagi.
         webAutoPauseRecoveries = 0
-        focus()
+        // Audio focus TIDAK diminta generik di sini: itu pemicu loop
+        // rebutan focus dengan WebView. Cabang direct meminta di
+        // bawah, cabang WebView justru melepasnya.
         startService()
         if (!usingDirect && loadJob?.isActive != true && (pState == 0 || pState == -1)) {
             // Lagu sudah berakhir / mesin belum pernah dimuat: gpPlay()
@@ -1146,22 +1327,28 @@ object MusicState {
         if (usingDirect) {
             val m = mp
             if (direct && m != null) {
+                // Resume stream langsung: aplikasi yang memegang focus.
+                focusDirect()
                 runCatching {
                     m.start()
                     pState = 1
                     posAt = System.currentTimeMillis()
                 }
             } else {
-                // Masih preparing: onPrepared yang akan membunyikan.
+                // Masih preparing: onPrepared yang meminta focus lalu
+                // membunyikan.
                 pState = 3
             }
             return
         }
         if (loadJob?.isActive == true) {
             // Stream masih dicari; hasil load menghormati wantPlay.
+            // Focus belum diminta: belum tahu mesinnya apa.
             pState = 3
             return
         }
+        // Resume WebView: lepas focus aplikasi, Chromium yang pegang.
+        abandonFocus()
         wakeWeb()
         js("gpPlay()")
         if (pState == 2) pState = 3
@@ -1212,7 +1399,9 @@ object MusicState {
             val gen = ++loadGen
             loadJob = scope.launch {
                 val s = safeId(t.id)
-                val stream = withContext(Dispatchers.IO) { runCatching { playerStream(s) }.getOrNull() }
+                val stream = withContext(Dispatchers.IO) {
+                    runCatching { playerStream(s) }.getOrNull()?.stream
+                }
                 if (gen != loadGen || current?.id != t.id) return@launch
                 if (stream != null) {
                     startDirect(t.id, stream.first, atSec, stream.second / 1000)
@@ -1281,15 +1470,22 @@ object MusicState {
             diag = "memulihkan lagu yang dijeda WebView — coba stream " +
                 "langsung dari posisi terakhir " +
                 "(percobaan $webAutoPauseRecoveries/3)"
-            val stream = withContext(Dispatchers.IO) {
+            val hasil = withContext(Dispatchers.IO) {
                 runCatching { playerStream(safeId(trackId)) }.getOrNull()
             }
             if (!wantPlay || current?.id != trackId || gen != loadGen) return@launch
+            val stream = hasil?.stream
             if (stream != null) {
                 startDirect(trackId, stream.first, atSec, stream.second / 1000)
                 diag = "pulih dari jeda WebView — " + directDiag()
             } else {
-                diag = "stream langsung tidak tersedia — memutar lagi WebView"
+                diag = "stream langsung tidak tersedia " +
+                    "(${hasil?.failure ?: "tidak diketahui"}) — " +
+                    "memutar lagi WebView"
+                // Mesin WebView yang memegang audio focus sendiri;
+                // jangan minta focus atas nama aplikasi di sini,
+                // itu yang dulu memicu rebutan focus <1 detik.
+                abandonFocus()
                 wakeWeb()
                 js("gpPlay()")
                 pState = 3
@@ -1335,7 +1531,8 @@ object MusicState {
         directStuckRetries = 0
         webAutoPauseRecoveries = 0
         stopDirect()
-        js("gpPause()")
+        js("gpStop()")
+        abandonFocus()
         pending = null
         pendingSeekSec = null
         current = null
@@ -1517,6 +1714,7 @@ function gpLoad(id,sec){sec=sec||0;if(!ready){pendId=id;pendSec=sec;pendPlay=tru
 function gpCue(id,sec){sec=sec||0;if(!ready){pendId=id;pendSec=sec;pendPlay=false;return;}pl.cueVideoById({videoId:id,startSeconds:sec});}
 function gpPlay(){if(!ready){pendPlay=true;return;}pl.playVideo();}
 function gpPause(){if(!ready){pendPlay=false;return;}pl.pauseVideo();}
+function gpStop(){pendPlay=false;pendId=null;if(!ready){return;}try{if(pl.stopVideo){pl.stopVideo();return;}}catch(e){}try{pl.pauseVideo();}catch(e){}}
 function gpToggle(){if(!ready){return;}if(pl.getPlayerState()==1){pl.pauseVideo();}else{pl.playVideo();}}
 function gpSeek(s){if(ready){pl.seekTo(s,true);}}
 setInterval(function(){
