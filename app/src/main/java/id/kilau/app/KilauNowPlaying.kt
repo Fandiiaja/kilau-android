@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -205,7 +206,15 @@ fun NowPlayingScreen() {
     // header + pill glass melayang di atas cover, toggle Cover/Lirik,
     // judul, progres tipis, kontrol, dan bar lagu berikutnya melayang
     // di atas gradasi hitam bawah. Tanpa card/radius/bingkai cover.
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { },
+    ) {
         if (showLyrics) {
             // Mode lirik: cover hilang, diganti latar hitam polos
             // supaya teks lirik bersih dibaca.
