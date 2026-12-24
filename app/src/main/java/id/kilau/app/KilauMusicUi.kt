@@ -286,7 +286,8 @@ private fun SearchTab(q: String, onQ: (String) -> Unit, onSubmit: () -> Unit, mo
 @Composable
 private fun MiniPlayer() {
     val cur = MusicState.current ?: return
-    val bmp = rememberThumb(cur.thumb)
+    // key(cur.id): cover mini player reset seketika saat ganti lagu.
+    val bmp = key(cur.id) { rememberThumb(cur.thumb) }
     val accent = MaterialTheme.colorScheme.primary
     Column(
         Modifier
@@ -342,9 +343,13 @@ private fun MiniPlayer() {
                     )
                 }
                 IconButton(onClick = { MusicState.togglePlay() }, modifier = Modifier.size(44.dp)) {
+                    // Buffering (3) = niat memutar, ikon Pause — sama
+                    // dengan togglePlay() dan notifikasi. Ikon Play saat
+                    // buffering membuat tap pengguna justru menjeda.
+                    val tampilPause = MusicState.pState == 1 || MusicState.pState == 3
                     Icon(
-                        if (MusicState.pState == 1) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = "Putar atau jeda",
+                        if (tampilPause) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (tampilPause) "Jeda" else "Putar",
                     )
                 }
             }
@@ -444,7 +449,7 @@ fun MusicScreen(onExit: () -> Unit = {}) {
         }
         MusicState.diag?.let {
             Text(
-                it, color = Gabsy.Mute, fontSize = 11.sp, maxLines = 1,
+                it, color = Gabsy.Mute, fontSize = 11.sp, maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 1.dp),
             )

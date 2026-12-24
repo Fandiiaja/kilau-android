@@ -1,5 +1,12 @@
 package id.kilau.app
 
+import android.app.NotificationManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,7 +37,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.google.firebase.auth.userProfileChangeRequest
+import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.firestore
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -71,14 +83,25 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun SettingRow(title: String, sub: String, onClick: (() -> Unit)? = null) {
+private fun SettingRow(
+    title: String,
+    sub: String,
+    enabled: Boolean = true,
+    onClick: (() -> Unit)? = null,
+) {
     Column(
         Modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null && enabled) Modifier.clickable(onClick = onClick)
+                else Modifier
+            )
             .padding(vertical = 14.dp),
     ) {
-        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        Text(
+            title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+            color = if (enabled) Gabsy.Ink else Gabsy.Mute,
+        )
         if (sub.isNotBlank()) {
             Text(sub, fontSize = 13.sp, color = Gabsy.Mute, modifier = Modifier.padding(top = 2.dp))
         }
@@ -108,9 +131,67 @@ private fun ThemeChip(label: String, value: String, modifier: Modifier) {
 
 @Composable
 fun SettingsPage(onBack: () -> Unit, onEdit: () -> Unit) {
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val email = Firebase.auth.currentUser?.email ?: ""
     var resetMsg by remember { mutableStateOf<String?>(null) }
+    var resetBusy by remember { mutableStateOf(false) }
+    var showLogout by remember { mutableStateOf(false) }
+
+    // Status izin yang menentukan musik background di Android 13 / XOS:
+    // notifikasi pemutar + baterai tidak dibatasi. Diperiksa berkala
+    // supaya berubah sendiri setelah pengguna kembali dari pengaturan
+    // sistem tanpa harus keluar-masuk halaman ini.
+    fun notifEnabled(): Boolean {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val channelOk = nm?.areNotificationsEnabled() == true
+        val permOk = Build.VERSION.SDK_INT < 33 ||
+            ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        return channelOk && permOk
+    }
+    fun batteryUnrestricted(): Boolean =
+        ctx.getSystemService(PowerManager::class.java)
+            ?.isIgnoringBatteryOptimizations(ctx.packageName) == true
+    var notifOn by remember { mutableStateOf(notifEnabled()) }
+    var batteryOk by remember { mutableStateOf(batteryUnrestricted()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            notifOn = notifEnabled()
+            batteryOk = batteryUnrestricted()
+            delay(2000)
+        }
+    }
+    fun openAppDetails() {
+        runCatching {
+            ctx.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${ctx.packageName}"),
+                )
+            )
+        }
+    }
+
+    if (showLogout) {
+        AlertDialog(
+            onDismissRequest = { showLogout = false },
+            title = { Text("Keluar dari Gabsy?") },
+            text = { Text("Musik yang sedang diputar akan dihentikan dan notifikasi pemutar ditutup.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLogout = false
+                    // Hentikan playback + foreground service dulu, baru
+                    // keluar — jangan tinggalkan musik/notifikasi akun lama.
+                    MusicState.stopAll()
+                    Firebase.auth.signOut()
+                }) { Text("Keluar", color = errorColor()) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogout = false }) { Text("Batal") }
+            },
+        )
+    }
 
     Column(
         Modifier
@@ -121,7 +202,47 @@ fun SettingsPage(onBack: () -> Unit, onEdit: () -> Unit) {
     ) {
         TopBar("Pengaturan", onBack)
         SectionLabel("AKUN")
-        SettingRow("Edit profil", "Nama, bio, dan foto profil", onEdit)
+        SettingRow("Edit profil", "Nama, bio, dan foto profil", onClick = onEdit)
+        SectionLabel("MUSIK DI BACKGROUND")
+        SettingRow(
+            "Notifikasi pemutar",
+            if (notifOn) {
+                "Aktif — kontrol musik tampil saat keluar app atau layar mati. " +
+                    "Ketuk untuk membuka pengaturan notifikasi."
+            } else {
+                "Mati — izinkan notifikasi agar kontrol musik tampil dan musik " +
+                    "tidak mudah dimatikan sistem saat keluar app (Android 13). " +
+                    "Ketuk untuk membuka pengaturan notifikasi."
+            },
+        ) {
+            // Pengaturan notifikasi khusus app ini; fallback ke detail app.
+            val ok = runCatching {
+                ctx.startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                )
+            }.isSuccess
+            if (!ok) openAppDetails()
+        }
+        SettingRow(
+            "Baterai & mulai otomatis",
+            if (batteryOk) {
+                "Baterai sudah tidak dibatasi. Di Infinix/XOS, pastikan juga " +
+                    "Mulai otomatis (Autostart) untuk Gabsy aktif bila tersedia, " +
+                    "dan kunci Gabsy di recent apps bila musik masih mati."
+            } else {
+                "Ketuk, cari Gabsy, lalu pilih Tidak dibatasi. Di Infinix/XOS " +
+                    "aktifkan juga Mulai otomatis (Autostart) untuk Gabsy bila ada. " +
+                    "Ini mencegah musik mati saat keluar app."
+            },
+        ) {
+            // Daftar optimasi baterai sistem (tanpa meminta permission
+            // khusus REQUEST_IGNORE_BATTERY_OPTIMIZATIONS); fallback detail app.
+            val ok = runCatching {
+                ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }.isSuccess
+            if (!ok) openAppDetails()
+        }
         SectionLabel("TAMPILAN")
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -131,20 +252,39 @@ fun SettingsPage(onBack: () -> Unit, onEdit: () -> Unit) {
         }
         SectionLabel("KEAMANAN")
         SettingRow("Email", email)
-        SettingRow("Ubah kata sandi", resetMsg ?: "Kirim tautan pengaturan ulang ke emailmu") {
+        SettingRow(
+            "Ubah kata sandi",
+            when {
+                resetBusy -> "Mengirim tautan pengaturan ulang..."
+                resetMsg != null -> resetMsg!!
+                email.isBlank() -> "Email akun tidak ditemukan. Masuk ulang lalu coba lagi."
+                else -> "Kirim tautan pengaturan ulang ke emailmu"
+            },
+            enabled = !resetBusy && email.isNotBlank(),
+        ) {
+            if (resetBusy || email.isBlank()) return@SettingRow
+            resetBusy = true
+            resetMsg = null
             scope.launch {
-                resetMsg = try {
+                try {
                     Firebase.auth.sendPasswordResetEmail(email).await()
-                    "Tautan dikirim ke $email. Cek kotak masuk dan folder spam."
+                    resetMsg = "Tautan dikirim ke $email. Cek kotak masuk dan folder spam."
                 } catch (e: Exception) {
-                    "Gagal: ${e.message}"
+                    resetMsg = friendlyAuthError(e)
+                } finally {
+                    resetBusy = false
                 }
             }
         }
         SectionLabel("TENTANG")
-        SettingRow("Versi", "0.1.0")
+        SettingRow(
+            "Versi",
+            "Gabsy ${BuildConfig.VERSION_NAME} (build ${BuildConfig.BUILD_NUMBER}) — ketuk untuk cek pembaruan",
+        ) {
+            UpdateState.tick++
+        }
         Spacer(Modifier.height(24.dp))
-        OutlinedButton(onClick = { Firebase.auth.signOut() }, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = { showLogout = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Keluar", color = errorColor())
         }
     }
@@ -156,14 +296,53 @@ fun SettingsPage(onBack: () -> Unit, onEdit: () -> Unit) {
 fun EditProfilePage(uid: String, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val cur = UserStore.cache[uid]
     val emailName = Firebase.auth.currentUser?.email?.substringBefore("@").orEmpty()
-    var name by remember { mutableStateOf(cur?.name?.takeIf { it.isNotBlank() } ?: emailName) }
-    var bio by remember { mutableStateOf(cur?.bio.orEmpty()) }
-    var photo by remember { mutableStateOf(cur?.photo.orEmpty()) }
+    // Field TIDAK diisi dari cache yang mungkin belum termuat: dulu
+    // membuka halaman ini sebelum profil selesai dimuat membuat bio/foto
+    // kosong, dan menekan Simpan menimpa bio/foto lama dengan kosong.
+    // Sekarang profil dimuat dulu (force), field diisi setelah termuat,
+    // dan Simpan nonaktif sampai termuat.
+    var name by remember(uid) { mutableStateOf("") }
+    var bio by remember(uid) { mutableStateOf("") }
+    var photo by remember(uid) { mutableStateOf("") }
+    var originalNameLower by remember(uid) { mutableStateOf("") }
+    var loaded by remember(uid) { mutableStateOf(false) }
+    var loadError by remember(uid) { mutableStateOf<String?>(null) }
+    var retryTick by remember(uid) { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
     val bmp = rememberBase64Bitmap(photo)
+
+    LaunchedEffect(uid, retryTick) {
+        if (uid.isEmpty()) {
+            loadError = "Sesi tidak ditemukan. Masuk ulang lalu coba lagi."
+            return@LaunchedEffect
+        }
+        loaded = false
+        loadError = null
+        try {
+            val d = withTimeout(20_000) { UserStore.load(uid, force = true) }
+            name = d.name.ifBlank { emailName }
+            bio = d.bio
+            photo = d.photo
+            originalNameLower = d.name.lowercase()
+            loaded = true
+        } catch (e: Exception) {
+            val cached = UserStore.cache[uid]
+            if (cached != null) {
+                // Ada data tersimpan: tampilkan itu (jangan kosongkan),
+                // tapi beri tahu bahwa ini mungkin bukan yang terbaru.
+                name = cached.name.ifBlank { emailName }
+                bio = cached.bio
+                photo = cached.photo
+                originalNameLower = cached.name.lowercase()
+                loaded = true
+                msg = "Gagal memuat profil terbaru; menampilkan data tersimpan."
+            } else {
+                loadError = "Gagal memuat profil. Periksa koneksi lalu coba lagi."
+            }
+        }
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -178,6 +357,85 @@ fun EditProfilePage(uid: String, onBack: () -> Unit) {
     }
     val pick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
+    fun save() {
+        if (busy || !loaded) return
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) {
+            msg = "Nama tidak boleh kosong."
+            return
+        }
+        busy = true
+        msg = null
+        scope.launch {
+            try {
+                withTimeout(20_000) {
+                    val nameLower = trimmed.lowercase()
+                    val db = Firebase.firestore
+                    // Nama tidak boleh mengambil nama pengguna lain:
+                    // cek dokumen users (nameLower) dan reservasi
+                    // usernames milik uid lain.
+                    val clash = db.collection("users")
+                        .whereEqualTo("nameLower", nameLower)
+                        .limit(2)
+                        .get().await()
+                    if (clash.documents.any { it.id != uid }) {
+                        throw IllegalStateException("NAME_TAKEN")
+                    }
+                    val uRef = db.collection("usernames").document(nameLower)
+                    val uSnap = uRef.get().await()
+                    val owner = uSnap.getString("uid")
+                    if (uSnap.exists() && owner != null && owner != uid) {
+                        throw IllegalStateException("NAME_TAKEN")
+                    }
+                    if (uSnap.exists() && owner == null &&
+                        uSnap.getString("status") == "pending" &&
+                        nameLower != originalNameLower
+                    ) {
+                        throw IllegalStateException("NAME_TAKEN")
+                    }
+                    // Klaim nama baru secara atomik bila belum milik
+                    // siapa pun. Dokumen usernames lama TIDAK dihapus
+                    // (aturan Firestore tidak diketahui; menghapus bisa
+                    // gagal / membuka nama lama diambil orang lain).
+                    // Kalau klaim ditolak aturan server, simpan profil
+                    // tetap dilanjutkan karena cek bentrok di atas lolos.
+                    try {
+                        db.runTransaction { t ->
+                            val snap = t.get(uRef)
+                            val o = snap.getString("uid")
+                            if (snap.exists() && o != null && o != uid) {
+                                throw IllegalStateException("NAME_TAKEN")
+                            }
+                            if (!snap.exists() || o == uid) {
+                                t.set(uRef, mapOf("uid" to uid, "name" to trimmed), SetOptions.merge())
+                            }
+                            null
+                        }.await()
+                    } catch (e: Exception) {
+                        if (hasCode(e, "NAME_TAKEN")) throw e
+                    }
+                    UserStore.save(uid, UserDoc(trimmed, bio.trim(), photo))
+                    runCatching {
+                        Firebase.auth.currentUser?.updateProfile(
+                            userProfileChangeRequest { displayName = trimmed }
+                        )?.await()
+                    }
+                }
+                onBack()
+            } catch (e: Exception) {
+                msg = when {
+                    hasCode(e, "NAME_TAKEN") ->
+                        "Nama \"$trimmed\" sudah dipakai pengguna lain. Pilih nama lain."
+                    e is TimeoutCancellationException ->
+                        "Gagal menyimpan: koneksi terlalu lambat. Coba lagi."
+                    else -> "Gagal menyimpan. Periksa koneksi lalu coba lagi."
+                }
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -186,9 +444,28 @@ fun EditProfilePage(uid: String, onBack: () -> Unit) {
             .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 140.dp),
     ) {
         TopBar("Edit profil", onBack)
+        if (!loaded && loadError == null) {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                Text("  Memuat profil...", color = Gabsy.Mute, fontSize = 14.sp)
+            }
+        }
+        if (!loaded && loadError != null) {
+            Text(loadError!!, color = errorColor(), fontSize = 14.sp)
+            OutlinedButton(
+                onClick = { retryTick++ },
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            ) { Text("Coba lagi") }
+            Spacer(Modifier.height(16.dp))
+        }
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
-                Modifier.size(110.dp).clip(CircleShape).background(Gabsy.Raised).clickable(enabled = !busy) { pick() },
+                Modifier.size(110.dp).clip(CircleShape).background(Gabsy.Raised)
+                    .clickable(enabled = loaded && !busy) { pick() },
                 contentAlignment = Alignment.Center,
             ) {
                 if (bmp != null) {
@@ -197,7 +474,9 @@ fun EditProfilePage(uid: String, onBack: () -> Unit) {
                     Text(name.take(1).uppercase(), fontWeight = FontWeight.Bold, fontSize = 42.sp)
                 }
             }
-            TextButton(onClick = { pick() }, enabled = !busy) { Text(if (busy) "Memproses..." else "Ganti foto") }
+            TextButton(onClick = { pick() }, enabled = loaded && !busy) {
+                Text(if (busy) "Memproses..." else "Ganti foto")
+            }
         }
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(
@@ -205,6 +484,7 @@ fun EditProfilePage(uid: String, onBack: () -> Unit) {
             onValueChange = { if (it.length <= 30) name = it },
             label = { Text("Nama") },
             singleLine = true,
+            enabled = loaded && !busy,
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(12.dp))
@@ -212,6 +492,7 @@ fun EditProfilePage(uid: String, onBack: () -> Unit) {
             value = bio,
             onValueChange = { if (it.length <= 150) bio = it },
             label = { Text("Bio") },
+            enabled = loaded && !busy,
             modifier = Modifier.fillMaxWidth().height(120.dp),
         )
         msg?.let {
@@ -219,24 +500,17 @@ fun EditProfilePage(uid: String, onBack: () -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
         Button(
-            onClick = {
-                busy = true
-                msg = null
-                scope.launch {
-                    try {
-                        withTimeout(20_000) { UserStore.save(uid, UserDoc(name.trim(), bio.trim(), photo)) }
-                        onBack()
-                    } catch (e: Exception) {
-                        msg = "Gagal menyimpan: ${e.message}"
-                    } finally {
-                        busy = false
-                    }
-                }
-            },
-            enabled = !busy && name.isNotBlank(),
+            onClick = { save() },
+            enabled = loaded && !busy && name.isNotBlank(),
             modifier = Modifier.fillMaxWidth().height(50.dp),
         ) {
-            Text(if (busy) "Tunggu..." else "Simpan")
+            Text(
+                when {
+                    busy -> "Tunggu..."
+                    !loaded -> "Memuat profil..."
+                    else -> "Simpan"
+                }
+            )
         }
     }
 }

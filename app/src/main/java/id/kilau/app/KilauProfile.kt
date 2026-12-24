@@ -42,6 +42,7 @@ import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.firestore
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
@@ -86,14 +87,21 @@ fun displayNameOf(uid: String, fallback: String): String =
 
 @Composable
 fun rememberBase64Bitmap(data: String, sample: Int = 1): ImageBitmap? {
-    val bmp by produceState<ImageBitmap?>(null, data, sample) {
-        value = if (data.isEmpty()) null else withContext(Dispatchers.Default) {
+    // remember(data, sample): bitmap langsung reset saat data berubah.
+    // produceState lama mempertahankan bitmap sebelumnya selama decode
+    // berjalan, jadi foto/postingan orang lain bisa tampil sesaat.
+    var bmp by remember(data, sample) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(data, sample) {
+        bmp = null
+        if (data.isEmpty()) return@LaunchedEffect
+        val decoded = withContext(Dispatchers.Default) {
             runCatching {
                 val b = Base64.decode(data, Base64.NO_WRAP)
                 val o = BitmapFactory.Options().apply { inSampleSize = sample }
                 BitmapFactory.decodeByteArray(b, 0, b.size, o)?.asImageBitmap()
             }.getOrNull()
         }
+        if (isActive) bmp = decoded
     }
     return bmp
 }
@@ -135,13 +143,18 @@ fun processAvatar(ctx: android.content.Context, uri: Uri): String? = runCatching
 
 class MyPost(val id: String, val image: String, val likes: Long, val time: Long)
 
+// Mengembalikan (daftar postingan, gagalMemuat). Error listener tidak
+// lagi disamarkan jadi daftar kosong ("Belum ada postingan"), supaya
+// pengguna tahu bedanya jaringan/izin bermasalah vs memang belum posting.
 @Composable
-private fun rememberMyPosts(uid: String): State<List<MyPost>?> {
+private fun rememberMyPosts(uid: String): Pair<State<List<MyPost>?>, State<Boolean>> {
     val st = remember(uid) { mutableStateOf<List<MyPost>?>(null) }
+    val err = remember(uid) { mutableStateOf(false) }
     DisposableEffect(uid) {
         val reg = Firebase.firestore.collection("posts").whereEqualTo("authorId", uid)
             .addSnapshotListener { snap, e ->
                 if (e == null && snap != null) {
+                    err.value = false
                     st.value = snap.documents.map {
                         MyPost(
                             it.id,
@@ -151,13 +164,14 @@ private fun rememberMyPosts(uid: String): State<List<MyPost>?> {
                                 ?.toDate()?.time ?: 0L,
                         )
                     }.sortedByDescending { it.time }
-                } else if (e != null && st.value == null) {
-                    st.value = emptyList()
+                } else if (e != null) {
+                    err.value = true
+                    if (st.value == null) st.value = emptyList()
                 }
             }
         onDispose { reg.remove() }
     }
-    return st
+    return st to err
 }
 
 // ---------- Potongan kecil ----------
@@ -264,11 +278,28 @@ fun ProfileScreen() {
 @Composable
 private fun ProfileMain(uid: String, email: String, onSettings: () -> Unit, onEdit: () -> Unit) {
     val doc = UserStore.cache[uid]
-    val name = doc?.name?.takeIf { it.isNotBlank() } ?: email.substringBefore("@").ifBlank { "pengguna" }
+    // Bedakan "masih memuat" dan "gagal memuat" dari profil kosong:
+    // dulu error diam-diam berubah jadi nama dari email + "Belum ada bio".
+    var loadError by remember(uid) { mutableStateOf(false) }
+    var retryTick by remember(uid) { mutableIntStateOf(0) }
+    LaunchedEffect(uid, retryTick) {
+        if (uid.isEmpty()) return@LaunchedEffect
+        try {
+            UserStore.load(uid, force = retryTick > 0)
+            loadError = false
+        } catch (e: Exception) {
+            if (UserStore.cache[uid] == null) loadError = true
+        }
+    }
+    val name = doc?.name?.takeIf { it.isNotBlank() }
+        ?: if (doc == null && !loadError) "Memuat profil..."
+        else email.substringBefore("@").ifBlank { "pengguna" }
     val bio = doc?.bio.orEmpty()
     val verified = doc?.verified == true
     val photo = rememberBase64Bitmap(doc?.photo.orEmpty())
-    val posts by rememberMyPosts(uid)
+    val (postsState, postsErrorState) = rememberMyPosts(uid)
+    val posts by postsState
+    val postsError by postsErrorState
     val totalLikes = posts?.sumOf { it.likes } ?: 0L
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -304,9 +335,27 @@ private fun ProfileMain(uid: String, email: String, onSettings: () -> Unit, onEd
                 Stat(FollowState.ids.size.toString(), "Mengikuti", Modifier.weight(1f))
             }
             HorizontalDivider(color = Gabsy.Line)
+            if (loadError && doc == null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Gagal memuat profil. Periksa koneksi lalu coba lagi.",
+                        fontSize = 13.sp, color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { loadError = false; retryTick++ }) { Text("Coba lagi") }
+                }
+            }
             NameWithBadge(name, verified, Modifier.padding(top = 16.dp))
             Text(
-                if (bio.isBlank()) "Belum ada bio" else bio,
+                when {
+                    bio.isNotBlank() -> bio
+                    doc == null && !loadError -> "Memuat bio..."
+                    loadError && doc == null -> "Bio tidak bisa dimuat."
+                    else -> "Belum ada bio"
+                },
                 fontSize = 14.sp, color = Gabsy.Mute, modifier = Modifier.padding(top = 2.dp),
             )
             OutlinedButton(onClick = onEdit, modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
@@ -318,16 +367,34 @@ private fun ProfileMain(uid: String, email: String, onSettings: () -> Unit, onEd
                 list == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
+                list.isEmpty() && postsError -> Box(
+                    Modifier.fillMaxWidth().padding(top = 28.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "Gagal memuat postingan. Periksa koneksi, lalu buka lagi halaman ini.",
+                        color = MaterialTheme.colorScheme.error, fontSize = 13.sp,
+                    )
+                }
                 list.isEmpty() -> Box(Modifier.fillMaxWidth().padding(top = 28.dp), contentAlignment = Alignment.Center) {
                     Text("Belum ada postingan", color = Gabsy.Mute)
                 }
-                else -> list.chunked(3).forEach { row ->
+                else -> {
+                    if (postsError) {
+                        Text(
+                            "Postingan terbaru gagal dimuat; menampilkan yang tersimpan.",
+                            color = Gabsy.Mute, fontSize = 12.sp,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                    list.chunked(3).forEach { row ->
                     Row(
                         Modifier.fillMaxWidth().padding(bottom = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         row.forEach { Thumb(it, Modifier.weight(1f)) }
                         repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
                     }
                 }
             }
