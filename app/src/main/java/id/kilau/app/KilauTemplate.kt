@@ -31,6 +31,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -41,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 
 // Template editan lagu pertama: "Polaroid Cinta".
 // Satu template untuk banyak lagu: pengguna mengisi 3 slot foto,
@@ -146,6 +151,422 @@ private fun Polaroid(
     }
 }
 
+// ---------- Koreografi kanvas ala editan referensi ----------
+// Kata lirik berserakan satu-satu di posisi berbeda (bukan satu baris
+// di tengah), foto polaroid masuk dengan pop/geser mengikuti beat,
+// hati pixel dan sparkle melayang, ada adegan hati besar + maskot,
+// garis swoosh kuning, dan highlight stabilo di kata tertentu.
+
+private fun easeOutBack(t: Float): Float {
+    val x = t.coerceIn(0f, 1f) - 1f
+    return 1f + 2.7f * x * x * x + 1.7f * x * x
+}
+
+@Composable
+private fun SparkleShape(modifier: Modifier = Modifier, color: Color = Color(0xFFF5B921)) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val path = Path().apply {
+            moveTo(w * 0.5f, 0f)
+            quadraticBezierTo(w * 0.58f, h * 0.42f, w, h * 0.5f)
+            quadraticBezierTo(w * 0.58f, h * 0.58f, w * 0.5f, h)
+            quadraticBezierTo(w * 0.42f, h * 0.58f, 0f, h * 0.5f)
+            quadraticBezierTo(w * 0.42f, h * 0.42f, w * 0.5f, 0f)
+            close()
+        }
+        drawPath(path, color)
+    }
+}
+
+@Composable
+private fun BigHeartMascot(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        // Hati besar pink kemerahan.
+        val heart = Path().apply {
+            moveTo(w * 0.55f, h * 0.92f)
+            cubicTo(w * 0.10f, h * 0.62f, w * 0.02f, h * 0.38f, w * 0.10f, h * 0.20f)
+            cubicTo(w * 0.18f, h * 0.03f, w * 0.42f, h * 0.02f, w * 0.55f, h * 0.20f)
+            cubicTo(w * 0.68f, h * 0.02f, w * 0.92f, h * 0.03f, w * 0.98f, h * 0.22f)
+            cubicTo(w * 1.04f, h * 0.42f, w * 0.92f, h * 0.66f, w * 0.55f, h * 0.92f)
+            close()
+        }
+        drawPath(heart, Color(0xFFFF5A6E))
+        drawPath(heart, Color(0xFF3A2A2A), style = Stroke(width = w * 0.012f))
+        // Maskot blob putih memeluk hati dari kiri bawah.
+        drawCircle(Color.White, radius = w * 0.13f, center = Offset(w * 0.16f, h * 0.62f))
+        drawCircle(
+            Color(0xFF3A2A2A), radius = w * 0.13f,
+            center = Offset(w * 0.16f, h * 0.62f), style = Stroke(width = w * 0.010f),
+        )
+        drawOval(
+            Color.White,
+            topLeft = Offset(w * 0.05f, h * 0.70f),
+            size = Size(w * 0.22f, h * 0.30f),
+        )
+        drawCircle(Color(0xFF3A2A2A), radius = w * 0.016f, center = Offset(w * 0.12f, h * 0.60f))
+        drawCircle(Color(0xFF3A2A2A), radius = w * 0.016f, center = Offset(w * 0.20f, h * 0.60f))
+        drawArc(
+            color = Color(0xFF3A2A2A),
+            startAngle = 20f, sweepAngle = 120f, useCenter = false,
+            topLeft = Offset(w * 0.11f, h * 0.60f),
+            size = Size(w * 0.10f, h * 0.08f),
+            style = Stroke(width = w * 0.010f, cap = StrokeCap.Round),
+        )
+        // Tangan kecil menempel ke hati.
+        drawLine(
+            Color(0xFF3A2A2A),
+            start = Offset(w * 0.24f, h * 0.72f),
+            end = Offset(w * 0.38f, h * 0.64f),
+            strokeWidth = w * 0.014f, cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+private fun Swoosh(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val p1 = Path().apply {
+            moveTo(0f, h * 0.30f)
+            cubicTo(w * 0.35f, h * 0.05f, w * 0.70f, h * 0.55f, w, h * 0.25f)
+        }
+        val p2 = Path().apply {
+            moveTo(0f, h * 0.65f)
+            cubicTo(w * 0.40f, h * 0.95f, w * 0.75f, h * 0.45f, w, h * 0.70f)
+        }
+        drawPath(p1, Color(0xFFFFD23E), style = Stroke(width = h * 0.045f, cap = StrokeCap.Round))
+        drawPath(p2, Color(0xFFFFD23E), style = Stroke(width = h * 0.045f, cap = StrokeCap.Round))
+    }
+}
+
+private data class WordSpot(
+    val x: Float, val y: Float, val size: Float,
+    val rot: Float, val highlight: Boolean = false,
+)
+
+// Pola sebaran kata per adegan, meniru referensi: kata-kata melayang
+// di sekitar foto, ukuran dan miringnya beda-beda.
+private val wordPatterns: List<List<WordSpot>> = listOf(
+    listOf(
+        WordSpot(0.05f, 0.10f, 30f, -6f, true),
+        WordSpot(0.30f, 0.05f, 24f, 4f),
+        WordSpot(0.06f, 0.30f, 36f, -3f),
+        WordSpot(0.10f, 0.52f, 26f, 6f, true),
+        WordSpot(0.04f, 0.72f, 32f, -5f),
+        WordSpot(0.34f, 0.84f, 26f, 3f),
+        WordSpot(0.62f, 0.88f, 30f, -4f, true),
+        WordSpot(0.08f, 0.88f, 22f, 5f),
+    ),
+    listOf(
+        WordSpot(0.60f, 0.12f, 28f, -4f),
+        WordSpot(0.76f, 0.26f, 24f, 5f, true),
+        WordSpot(0.62f, 0.40f, 38f, -3f),
+        WordSpot(0.58f, 0.62f, 28f, 4f),
+        WordSpot(0.74f, 0.76f, 26f, -6f, true),
+        WordSpot(0.40f, 0.86f, 30f, 3f),
+        WordSpot(0.08f, 0.88f, 24f, -4f),
+        WordSpot(0.82f, 0.06f, 22f, 6f),
+    ),
+    listOf(
+        WordSpot(0.06f, 0.06f, 30f, -5f, true),
+        WordSpot(0.38f, 0.10f, 24f, 4f),
+        WordSpot(0.64f, 0.05f, 34f, -3f),
+        WordSpot(0.10f, 0.78f, 28f, 5f),
+        WordSpot(0.42f, 0.84f, 36f, -4f, true),
+        WordSpot(0.72f, 0.78f, 26f, 6f),
+        WordSpot(0.28f, 0.20f, 22f, -6f),
+        WordSpot(0.80f, 0.20f, 24f, 3f),
+    ),
+    listOf(
+        WordSpot(0.05f, 0.16f, 34f, -7f),
+        WordSpot(0.04f, 0.34f, 28f, 5f, true),
+        WordSpot(0.08f, 0.52f, 38f, -4f),
+        WordSpot(0.66f, 0.10f, 26f, 6f),
+        WordSpot(0.72f, 0.72f, 30f, -5f, true),
+        WordSpot(0.30f, 0.86f, 28f, 3f),
+        WordSpot(0.06f, 0.74f, 24f, -3f),
+        WordSpot(0.78f, 0.30f, 22f, 4f),
+    ),
+    listOf(
+        WordSpot(0.05f, 0.14f, 40f, -5f, true),
+        WordSpot(0.08f, 0.34f, 30f, 4f),
+        WordSpot(0.30f, 0.48f, 44f, -3f),
+        WordSpot(0.06f, 0.66f, 28f, 6f),
+        WordSpot(0.38f, 0.80f, 32f, -4f, true),
+        WordSpot(0.68f, 0.84f, 26f, 5f),
+        WordSpot(0.12f, 0.86f, 24f, -6f),
+        WordSpot(0.44f, 0.08f, 22f, 3f),
+    ),
+    listOf(
+        WordSpot(0.56f, 0.06f, 30f, -4f, true),
+        WordSpot(0.78f, 0.20f, 24f, 5f),
+        WordSpot(0.60f, 0.30f, 34f, -3f),
+        WordSpot(0.05f, 0.58f, 28f, 6f),
+        WordSpot(0.08f, 0.76f, 36f, -5f, true),
+        WordSpot(0.36f, 0.88f, 26f, 3f),
+        WordSpot(0.84f, 0.62f, 24f, -6f),
+        WordSpot(0.30f, 0.44f, 22f, 4f),
+    ),
+)
+
+@Composable
+private fun ScatterWords(
+    words: List<String>,
+    shown: Int,
+    scene: Int,
+    lineProgress: Float,
+    canvasW: androidx.compose.ui.unit.Dp,
+    canvasH: androidx.compose.ui.unit.Dp,
+) {
+    val pattern = wordPatterns[scene % wordPatterns.size]
+    val colors = listOf(TemplateOrange, Color(0xFFFF5A6E), TemplateOrange, Color(0xFFF59E0B))
+    words.take(shown).forEachIndexed { i, word ->
+        val spot = pattern[i % pattern.size]
+        val row = i / pattern.size
+        val wordStart = if (words.isEmpty()) 0f else i.toFloat() / words.size
+        val age = ((lineProgress - wordStart) * maxOf(1, words.size)).coerceIn(0f, 1f)
+        val pop = 0.4f + 0.6f * easeOutBack(age)
+        val isCurrent = i == shown - 1
+        Box(
+            Modifier
+                .offset(
+                    x = canvasW * spot.x,
+                    y = canvasH * (spot.y + row * 0.09f).coerceAtMost(0.90f),
+                )
+                .graphicsLayer {
+                    rotationZ = spot.rot
+                    scaleX = pop * if (isCurrent) 1.12f else 1f
+                    scaleY = pop * if (isCurrent) 1.12f else 1f
+                    alpha = if (isCurrent) 1f else 0.88f
+                }
+                .then(
+                    if (spot.highlight) {
+                        Modifier
+                            .background(
+                                Color(0xFFFFE14D).copy(alpha = 0.75f),
+                                RoundedCornerShape(6.dp),
+                            )
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            Text(
+                word,
+                color = if (isCurrent) Color(0xFFFF4D6D) else colors[i % colors.size],
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = spot.size.sp,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FloatingDecor(pulse: Float, posMs: Long, w: androidx.compose.ui.unit.Dp, h: androidx.compose.ui.unit.Dp) {
+    val hearts = listOf(
+        Triple(0.04f, 0.04f, 30f), Triple(0.88f, 0.08f, 24f),
+        Triple(0.80f, 0.42f, 20f), Triple(0.06f, 0.44f, 22f),
+        Triple(0.92f, 0.70f, 28f), Triple(0.14f, 0.92f, 20f),
+        Triple(0.70f, 0.92f, 24f), Triple(0.46f, 0.03f, 18f),
+    )
+    hearts.forEachIndexed { i, (x, y, size) ->
+        val bob = sin(posMs / 420.0 + i * 1.7).toFloat() * 6f
+        PixelHeart(
+            Modifier
+                .offset(x = w * x, y = h * y + bob.dp)
+                .size(size.dp)
+                .graphicsLayer {
+                    val s = if (i % 2 == 0) pulse else 2f - pulse
+                    scaleX = s
+                    scaleY = s
+                    rotationZ = sin(posMs / 600.0 + i).toFloat() * 10f
+                },
+            color = if (i % 3 == 0) TemplatePink else TemplateRed,
+        )
+    }
+    val sparkles = listOf(
+        Triple(0.24f, 0.06f, 34f), Triple(0.90f, 0.28f, 44f),
+        Triple(0.04f, 0.64f, 40f), Triple(0.60f, 0.66f, 30f),
+        Triple(0.34f, 0.94f, 36f),
+    )
+    sparkles.forEachIndexed { i, (x, y, size) ->
+        SparkleShape(
+            Modifier
+                .offset(x = w * x, y = h * y)
+                .size(size.dp)
+                .graphicsLayer {
+                    val s = pulse * (0.85f + 0.15f * sin(posMs / 300.0 + i * 2.1).toFloat())
+                    scaleX = s
+                    scaleY = s
+                    rotationZ = (posMs / 40L % 360L).toFloat() * if (i % 2 == 0) 0.25f else -0.25f
+                },
+            color = if (i % 2 == 0) Color(0xFFF5B921) else Color(0xFFFFD9A0),
+        )
+    }
+}
+
+@Composable
+private fun TemplateCanvas(
+    photos: List<ImageBitmap?>,
+    words: List<String>,
+    shownWords: Int,
+    lineProgress: Float,
+    scene: Int,
+    sceneBeat: Float,
+    cycle: Int,
+    pulse: Float,
+    posMs: Long,
+    hint: String?,
+) {
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color.White),
+    ) {
+        val w = maxWidth
+        val h = maxHeight
+        // Blob pastel lembut di latar.
+        Box(
+            Modifier
+                .offset(x = w * 0.62f, y = h * -0.10f)
+                .size(w * 0.55f)
+                .clip(CircleShape)
+                .background(Color(0xFFFFE3EC).copy(alpha = 0.65f)),
+        )
+        Box(
+            Modifier
+                .offset(x = w * -0.16f, y = h * 0.66f)
+                .size(w * 0.48f)
+                .clip(CircleShape)
+                .background(Color(0xFFFFF0D6).copy(alpha = 0.70f)),
+        )
+        val enter = easeOutBack((sceneBeat / 0.7f).coerceIn(0f, 1f))
+        val sway = sin(posMs / 520.0).toFloat() * 2.2f
+        val photoA = photos[(scene + cycle) % 3]
+        val photoB = photos[(scene + cycle + 1) % 3]
+        val photoC = photos[(scene + cycle + 2) % 3]
+        when (scene) {
+            0 -> {
+                Polaroid(
+                    photo = photoA, label = "Foto",
+                    rotation = 5f + sway, scale = pulse * (0.55f + 0.45f * enter),
+                    modifier = Modifier
+                        .offset(x = w * (0.50f + (1f - enter) * 0.35f), y = h * 0.15f)
+                        .width(w * 0.44f),
+                )
+            }
+            1 -> {
+                Swoosh(
+                    Modifier
+                        .offset(x = w * 0.02f, y = h * 0.16f)
+                        .width(w * 0.96f)
+                        .height(h * 0.62f),
+                )
+                BigHeartMascot(
+                    Modifier
+                        .offset(x = w * 0.05f, y = h * 0.14f)
+                        .size(w * 0.50f)
+                        .graphicsLayer {
+                            scaleX = pulse * (0.6f + 0.4f * enter)
+                            scaleY = pulse * (0.6f + 0.4f * enter)
+                            rotationZ = sway
+                        },
+                )
+            }
+            2 -> {
+                val drops = listOf(photoA, photoB, photoC)
+                drops.forEachIndexed { i, photo ->
+                    val drop = easeOutBack(((sceneBeat - i * 0.5f) / 0.7f).coerceIn(0f, 1f))
+                    Polaroid(
+                        photo = photo, label = "Foto ${i + 1}",
+                        rotation = listOf(-7f, 0f, 7f)[i] + sway,
+                        scale = if (i == 1) pulse else 1f,
+                        modifier = Modifier
+                            .offset(
+                                x = w * (0.03f + i * 0.325f),
+                                y = h * (0.30f - (1f - drop) * 0.55f),
+                            )
+                            .width(w * 0.30f),
+                    )
+                }
+            }
+            3 -> {
+                Polaroid(
+                    photo = photoA, label = "Foto",
+                    rotation = -3f + sway, scale = pulse * (0.6f + 0.4f * enter),
+                    modifier = Modifier
+                        .offset(x = w * 0.27f, y = h * (0.13f + (1f - enter) * 0.25f))
+                        .width(w * 0.48f),
+                )
+                // Jejak bibir / hati kecil di atas foto.
+                listOf(0.34f to 0.24f, 0.52f to 0.36f, 0.42f to 0.50f, 0.62f to 0.22f)
+                    .forEachIndexed { i, (x, y) ->
+                        Text(
+                            "♥",
+                            color = Color(0xFFE8323E).copy(alpha = 0.85f),
+                            fontSize = (18 + i * 3).sp,
+                            modifier = Modifier
+                                .offset(x = w * x, y = h * y)
+                                .graphicsLayer { rotationZ = -14f + i * 9f },
+                        )
+                    }
+            }
+            4 -> {
+                Polaroid(
+                    photo = photoA, label = "Foto",
+                    rotation = 7f + sway, scale = pulse * (0.55f + 0.45f * enter),
+                    modifier = Modifier
+                        .offset(x = w * 0.58f, y = h * (0.05f - (1f - enter) * 0.30f))
+                        .width(w * 0.37f),
+                )
+                PixelHeart(
+                    Modifier
+                        .offset(x = w * 0.05f, y = h * 0.80f)
+                        .size(w * 0.16f)
+                        .graphicsLayer { scaleX = pulse; scaleY = pulse },
+                )
+            }
+            else -> {
+                Polaroid(
+                    photo = photoA, label = "Foto",
+                    rotation = -7f + sway, scale = 0.6f + 0.4f * enter,
+                    modifier = Modifier
+                        .offset(x = w * (0.05f - (1f - enter) * 0.35f), y = h * 0.08f)
+                        .width(w * 0.42f),
+                )
+                Polaroid(
+                    photo = photoB, label = "Foto",
+                    rotation = 6f - sway, scale = pulse * (0.6f + 0.4f * enter),
+                    modifier = Modifier
+                        .offset(x = w * (0.50f + (1f - enter) * 0.35f), y = h * 0.42f)
+                        .width(w * 0.42f),
+                )
+            }
+        }
+        ScatterWords(words, shownWords, scene, lineProgress, w, h)
+        FloatingDecor(pulse, posMs, w, h)
+        if (hint != null) {
+            Text(
+                hint,
+                color = Color.Black.copy(alpha = .45f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp),
+            )
+        }
+    }
+}
+
 @Composable
 fun TemplateScreen() {
     val track = MusicState.current ?: return
@@ -175,7 +596,7 @@ fun TemplateScreen() {
     val nowMs by produceState(System.currentTimeMillis()) {
         while (true) {
             value = System.currentTimeMillis()
-            delay(100)
+            delay(16)
         }
     }
     val posMs = MusicState.posMs +
@@ -194,14 +615,16 @@ fun TemplateScreen() {
     } else {
         0f
     }
-    val lyricText = when {
-        active >= 0 -> {
-            val words = lines[active].text.split(Regex("\\s+")).filter { it.isNotBlank() }
-            val shown = maxOf(1, (words.size * (0.15f + 0.85f * lineProgress)).toInt())
-            words.take(shown).joinToString(" ")
-        }
-        lines.isNotEmpty() -> lines.first().text
-        else -> track.title
+    val words = when {
+        active >= 0 -> lines[active].text.split(Regex("\\s+")).filter { it.isNotBlank() }
+        lines.isNotEmpty() -> lines.first().text.split(Regex("\\s+")).filter { it.isNotBlank() }
+        else -> track.title.split(Regex("\\s+")).filter { it.isNotBlank() }
+    }
+    val shownWords = if (active >= 0 && words.isNotEmpty()) {
+        maxOf(1, (words.size * (0.12f + 0.88f * lineProgress)).toInt())
+            .coerceAtMost(words.size)
+    } else {
+        words.size
     }
 
     // Beat lagu yang dipilih, dideteksi dari audionya langsung.
@@ -236,8 +659,11 @@ fun TemplateScreen() {
     }
     val pulse = if (MusicState.pState == 1) 1f + 0.045f * (1f - beatPhase) else 1f
     val bpm = beatGrid?.bpm ?: (60000L / beatIntervalMs).toInt()
-    // Adegan ganti tiap 8 ketukan (2 bar), dikuantisasi ke beat.
-    val scene = ((beatIndex / 8L) % 3L).toInt()
+    // Adegan ganti tiap 4 ketukan (1 bar), dikuantisasi ke beat,
+    // enam koreografi bergiliran seperti editan referensi.
+    val scene = ((beatIndex / 4L) % 6L).toInt()
+    val sceneBeat = (beatIndex % 4L).toFloat() + beatPhase
+    val cycle = (beatIndex / 24L).toInt()
     val isPlaying = MusicState.pState == 1 || MusicState.pState == 3
 
     LaunchedEffect(track.id, MusicState.durS > 0.0) {
@@ -292,130 +718,22 @@ fun TemplateScreen() {
 
             Spacer(Modifier.height(14.dp))
 
-            // Kanvas template 1:1, latar putih seperti referensi.
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFFFFFBF7)),
-            ) {
-                PixelHeart(
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .padding(18.dp)
-                        .size(44.dp),
-                )
-                PixelHeart(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(22.dp)
-                        .size(30.dp),
-                    color = TemplatePink,
-                )
-                Text(
-                    "✦",
-                    color = Color(0xFFF5B921),
-                    fontSize = 26.sp,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 14.dp)
-                        .graphicsLayer { scaleX = pulse; scaleY = pulse },
-                )
-                Text(
-                    "✦",
-                    color = Color(0xFFF5B921),
-                    fontSize = 18.sp,
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 16.dp),
-                )
-
-                when (scene) {
-                    0 -> Polaroid(
-                        photo = photos[0],
-                        label = "Foto 1",
-                        rotation = -4f,
-                        scale = pulse,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 52.dp)
-                            .fillMaxWidth(0.54f),
-                    )
-                    1 -> Row(
-                        Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = 64.dp, start = 14.dp, end = 14.dp)
-                            .fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Polaroid(
-                            photos[0], "Foto 1", -6f, 1f,
-                            Modifier.weight(1f),
-                        )
-                        Polaroid(
-                            photos[1], "Foto 2", 0f, pulse,
-                            Modifier.weight(1.08f),
-                        )
-                        Polaroid(
-                            photos[2], "Foto 3", 6f, 1f,
-                            Modifier.weight(1f),
-                        )
-                    }
-                    else -> {
-                        PixelHeart(
-                            Modifier
-                                .align(Alignment.TopStart)
-                                .padding(start = 30.dp, top = 74.dp)
-                                .size(104.dp)
-                                .graphicsLayer { scaleX = pulse; scaleY = pulse },
-                        )
-                        Polaroid(
-                            photo = photos[2] ?: photos[1] ?: photos[0],
-                            label = "Foto 3",
-                            rotation = 5f,
-                            scale = 1f,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 52.dp, end = 26.dp)
-                                .fillMaxWidth(0.46f),
-                        )
-                    }
-                }
-
-                Text(
-                    lyricText,
-                    color = TemplateOrange,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 27.sp,
-                    lineHeight = 33.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 26.dp, vertical = 30.dp)
-                        .graphicsLayer {
-                            rotationZ = -2f
-                            scaleX = pulse
-                            scaleY = pulse
-                        },
-                )
-                if (lines.isEmpty()) {
-                    Text(
-                        if (LyricsState.loading) {
-                            "Memuat lirik tersinkron…"
-                        } else {
-                            "Template butuh lirik tersinkron untuk lagu ini"
-                        },
-                        color = Color.Black.copy(alpha = .45f),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 8.dp),
-                    )
-                }
-            }
+            TemplateCanvas(
+                photos = photos,
+                words = words,
+                shownWords = shownWords,
+                lineProgress = lineProgress,
+                scene = scene,
+                sceneBeat = sceneBeat,
+                cycle = cycle,
+                pulse = pulse,
+                posMs = posMs,
+                hint = when {
+                    lines.isNotEmpty() -> null
+                    LyricsState.loading -> "Memuat lirik tersinkron…"
+                    else -> "Template butuh lirik tersinkron untuk lagu ini"
+                },
+            )
 
             Spacer(Modifier.height(14.dp))
 
