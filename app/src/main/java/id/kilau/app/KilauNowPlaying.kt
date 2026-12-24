@@ -457,6 +457,7 @@ fun NowPlayingScreen() {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
                     Modifier
@@ -505,7 +506,25 @@ fun NowPlayingScreen() {
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    "✦ Template editan",
+                    color = Color.Black,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White)
+                        .clickable { MusicState.templateOpen = true }
+                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
 
             // Judul, artis, pratinjau lirik aktif, dan shuffle.
             Row(

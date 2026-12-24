@@ -955,6 +955,7 @@ object MusicState {
     @Volatile var ready = false
     @Volatile var pending: String? = null
     var nowPlayingOpen by mutableStateOf(false)
+    var templateOpen by mutableStateOf(false)
     var shelves by mutableStateOf<List<Shelf>>(emptyList())
     var shuffle by mutableStateOf(false)
     // Diagnostik singkat untuk pemilik app: mesin mana yang aktif dan
@@ -1868,6 +1869,7 @@ object MusicState {
         posMs = 0L
         durS = 0.0
         nowPlayingOpen = false
+        templateOpen = false
         appCtx?.let { KilauMusicService.stop(it) }
     }
 
