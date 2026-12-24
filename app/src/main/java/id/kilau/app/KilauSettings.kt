@@ -315,6 +315,22 @@ fun SettingsPage(onBack: () -> Unit, onEdit: () -> Unit) {
         }
         SectionLabel("KEAMANAN")
         SettingRow("Email", email)
+        val emailVerified = Firebase.auth.currentUser?.isEmailVerified == true
+        SettingRow(
+            "Verifikasi email",
+            if (emailVerified) {
+                "Terverifikasi — tautan lupa kata sandi dikirim ke email ini"
+            } else {
+                "Belum terverifikasi — ketuk untuk mengirim tautan verifikasi"
+            },
+            enabled = !emailVerified && email.isNotBlank(),
+        ) {
+            scope.launch {
+                runCatching {
+                    Firebase.auth.currentUser?.sendEmailVerification()?.await()
+                }
+            }
+        }
         SettingRow(
             "Ubah kata sandi",
             when {

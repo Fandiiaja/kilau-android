@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.firebase.Firebase
+import java.util.Date
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -132,6 +133,8 @@ private fun rememberPostsOf(uid: String): State<List<MyPost>?> {
                             it.getLong("likeCount") ?: 0L,
                             it.getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                                 ?.toDate()?.time ?: 0L,
+                            it.getString("caption") ?: "",
+                            it.getLong("commentCount") ?: 0L,
                         )
                     }.sortedByDescending { it.time }
                 } else if (e != null && st.value == null) {
@@ -184,7 +187,7 @@ private fun StatP(value: String, label: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ThumbV2(p: MyPost, modifier: Modifier) {
+private fun ThumbV2(p: MyPost, modifier: Modifier, onClick: () -> Unit) {
     val bmp = rememberBase64Bitmap(p.image, sample = 4)
     Box(
         modifier
@@ -200,7 +203,7 @@ private fun ThumbV2(p: MyPost, modifier: Modifier) {
                 ),
             )
             .border(1.dp, Gabsy.Edge, RoundedCornerShape(19.dp))
-            .clickable { DeepLink.postId = p.id },
+            .clickable(onClick = onClick),
     ) {
         if (bmp != null) Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         if (p.likes > 0) {
@@ -424,7 +427,8 @@ fun OtherProfile(uid: String) {
     val followers = rememberIdSet("users/$uid/followers").value.size
     val following = rememberIdSet("users/$uid/following").value.size
     val likes = posts?.sumOf { it.likes } ?: 0L
-    BackHandler { PeopleUi.view = null }
+    var viewerIndex by remember(uid) { mutableStateOf<Int?>(null) }
+    BackHandler(enabled = viewerIndex == null) { PeopleUi.view = null }
 
     Column(Modifier.fillMaxSize().background(Gabsy.PageBrush).statusBarsPadding()) {
         Row(
@@ -567,16 +571,35 @@ fun OtherProfile(uid: String) {
                         )
                     }
                 }
-                else -> list.chunked(3).forEach { row ->
+                else -> list.chunked(3).forEachIndexed { rowIndex, row ->
                     Row(
                         Modifier.fillMaxWidth().padding(bottom = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        row.forEach { ThumbV2(it, Modifier.weight(1f)) }
+                        row.forEachIndexed { colIndex, post ->
+                            ThumbV2(post, Modifier.weight(1f)) {
+                                viewerIndex = rowIndex * 3 + colIndex
+                            }
+                        }
                         repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
+        }
+    }
+
+    val openIndex = viewerIndex
+    val openPosts = posts
+    if (openIndex != null && openPosts != null) {
+        Box(Modifier.fillMaxSize().background(Gabsy.Bg).statusBarsPadding()) {
+            ProfilePostsViewer(
+                username = name,
+                posts = openPosts.map {
+                    FeedPost(it.id, uid, name, it.caption, it.image, it.likes, it.comments, Date(it.time))
+                },
+                startIndex = openIndex,
+                onClose = { viewerIndex = null },
+            )
         }
     }
 }

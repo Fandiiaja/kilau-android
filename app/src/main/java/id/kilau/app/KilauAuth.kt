@@ -1,6 +1,7 @@
 package id.kilau.app
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,13 +15,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -30,11 +36,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +71,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.firestore
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
@@ -71,12 +80,251 @@ import kotlinx.coroutines.tasks.await
 fun AuthGate() {
     val auth = remember { Firebase.auth }
     var user by remember { mutableStateOf(auth.currentUser) }
+    var verifiedTick by remember { mutableStateOf(0) }
     DisposableEffect(auth) {
         val listener = FirebaseAuth.AuthStateListener { user = it.currentUser }
         auth.addAuthStateListener(listener)
         onDispose { auth.removeAuthStateListener(listener) }
     }
-    if (user == null) AuthScreen() else KilauApp()
+    val current = user
+    when {
+        current == null -> AuthScreen()
+        // Akun baru wajib verifikasi email dulu: memastikan email yang
+        // didaftarkan benar-benar milik pengguna, jadi tautan lupa kata
+        // sandi nanti sampai ke kotak masuk yang benar.
+        !current.isEmailVerified -> VerifyEmailScreen(
+            email = current.email.orEmpty(),
+            onVerified = {
+                user = auth.currentUser
+                verifiedTick++
+            },
+        )
+        else -> KilauApp()
+    }
+}
+
+@Composable
+private fun authFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = Gabsy.Panel.copy(alpha = .96f),
+    unfocusedContainerColor = Gabsy.Panel.copy(alpha = .82f),
+    focusedBorderColor = Gabsy.Ink,
+    unfocusedBorderColor = Gabsy.Edge,
+    cursorColor = Gabsy.Ink,
+    focusedLabelColor = Gabsy.Ink,
+    unfocusedLabelColor = Gabsy.Mute,
+    focusedLeadingIconColor = Gabsy.Ink,
+    unfocusedLeadingIconColor = Gabsy.Mute,
+)
+
+// Layar verifikasi email: tautan dikirim Firebase saat akun dibuat.
+// Pengguna klik tautan di email, kembali ke aplikasi, lalu ketuk
+// "Sudah verifikasi, periksa lagi" (status dimuat ulang dari server).
+@Composable
+fun VerifyEmailScreen(email: String, onVerified: () -> Unit) {
+    KilauTheme {
+        Surface(Modifier.fillMaxSize(), color = Gabsy.Bg) {
+            val scope = rememberCoroutineScope()
+            var busy by remember { mutableStateOf(false) }
+            var resendBusy by remember { mutableStateOf(false) }
+            var cooldown by remember { mutableStateOf(0) }
+            var error by remember { mutableStateOf<String?>(null) }
+            var info by remember { mutableStateOf<String?>(null) }
+
+            LaunchedEffect(cooldown) {
+                if (cooldown > 0) {
+                    delay(1000)
+                    cooldown--
+                }
+            }
+
+            fun checkVerified() {
+                if (busy) return
+                busy = true
+                error = null
+                info = null
+                scope.launch {
+                    try {
+                        val current = Firebase.auth.currentUser
+                        current?.reload()?.await()
+                        if (Firebase.auth.currentUser?.isEmailVerified == true) {
+                            onVerified()
+                        } else {
+                            info = "Email belum terverifikasi. Buka tautan verifikasi " +
+                                "di kotak masuk (cek juga folder spam), lalu periksa lagi."
+                        }
+                    } catch (e: Exception) {
+                        error = friendlyAuthError(e)
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+
+            fun resend() {
+                if (resendBusy || cooldown > 0) return
+                resendBusy = true
+                error = null
+                info = null
+                scope.launch {
+                    try {
+                        Firebase.auth.currentUser?.sendEmailVerification()?.await()
+                        info = "Email verifikasi dikirim ulang ke $email. " +
+                            "Cek kotak masuk dan folder spam."
+                        cooldown = 60
+                    } catch (e: Exception) {
+                        error = friendlyAuthError(e)
+                        if (e is FirebaseAuthException &&
+                            e.errorCode == "ERROR_TOO_MANY_REQUESTS"
+                        ) {
+                            cooldown = 60
+                        }
+                    } finally {
+                        resendBusy = false
+                    }
+                }
+            }
+
+            BoxWithConstraints(
+                Modifier.fillMaxSize().background(Gabsy.PageBrush).systemBarsPadding().imePadding(),
+            ) {
+                val viewportH = maxHeight
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 22.dp, vertical = 22.dp),
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = viewportH - 44.dp)
+                            .glassPanel(RoundedCornerShape(34.dp), alpha = .94f, shadow = 10.dp)
+                            .padding(horizontal = 26.dp, vertical = 30.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(76.dp)
+                                .clip(CircleShape)
+                                .background(Gabsy.AuroraDiagonal),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.Email,
+                                contentDescription = null,
+                                tint = Gabsy.OnAurora,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        }
+                        Text(
+                            "Verifikasi email kamu",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 25.sp,
+                            lineHeight = 30.sp,
+                            modifier = Modifier.padding(top = 20.dp),
+                        )
+                        Text(
+                            "Kami mengirim tautan verifikasi ke",
+                            color = Gabsy.Mute,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(top = 10.dp),
+                        )
+                        Text(
+                            email.ifBlank { "email akunmu" },
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                            modifier = Modifier.padding(top = 3.dp),
+                        )
+                        Text(
+                            "Buka email itu, ketuk tautan verifikasinya, lalu kembali ke sini. " +
+                                "Verifikasi ini memastikan lupa kata sandi bisa bekerja ke email yang benar.",
+                            color = Gabsy.Mute,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                            modifier = Modifier.padding(top = 12.dp),
+                        )
+
+                        error?.let {
+                            Text(
+                                it,
+                                color = MaterialTheme.colorScheme.error,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 16.dp)
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .background(MaterialTheme.colorScheme.error.copy(alpha = .10f))
+                                    .padding(horizontal = 13.dp, vertical = 10.dp),
+                            )
+                        }
+                        info?.let {
+                            Text(
+                                it,
+                                color = Gabsy.Ink,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 16.dp)
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .background(Gabsy.Raised.copy(alpha = .72f))
+                                    .padding(horizontal = 13.dp, vertical = 10.dp),
+                            )
+                        }
+
+                        Spacer(Modifier.height(22.dp))
+                        Button(
+                            onClick = { checkVerified() },
+                            enabled = !busy && !resendBusy,
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.fillMaxWidth().height(56.dp),
+                        ) {
+                            if (busy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    color = Gabsy.Bg,
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Text(
+                                    "Sudah verifikasi, periksa lagi",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { resend() },
+                            enabled = !busy && !resendBusy && cooldown == 0,
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.fillMaxWidth().height(52.dp).padding(top = 10.dp),
+                        ) {
+                            Text(
+                                when {
+                                    resendBusy -> "Mengirim ulang..."
+                                    cooldown > 0 -> "Kirim ulang dalam $cooldown detik"
+                                    else -> "Kirim ulang email verifikasi"
+                                },
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                MusicState.stopAll()
+                                Firebase.auth.signOut()
+                            },
+                            enabled = !busy && !resendBusy,
+                            modifier = Modifier.padding(top = 8.dp),
+                        ) {
+                            Text("Keluar / pakai akun lain")
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 // Pesan error ramah bahasa Indonesia untuk auth + Firestore.
@@ -205,6 +453,12 @@ fun AuthScreen() {
                             withContext(NonCancellable) {
                                 a.createUserWithEmailAndPassword(mail, pass).await()
                                 accountCreated = true
+                                // Kirim tautan verifikasi ke email pendaftar.
+                                // Kalau pengiriman gagal sesaat, layar
+                                // verifikasi menyediakan tombol kirim ulang.
+                                runCatching {
+                                    a.currentUser?.sendEmailVerification()?.await()
+                                }
                                 val uid = a.currentUser?.uid.orEmpty()
                                 runCatching {
                                     a.currentUser?.updateProfile(
@@ -333,28 +587,84 @@ fun AuthScreen() {
                         // Logo
                         Box(
                             Modifier
-                                .size(76.dp)
-                                .clip(RoundedCornerShape(25.dp))
+                                .size(68.dp)
+                                .clip(RoundedCornerShape(22.dp))
                                 .background(Gabsy.AuroraDiagonal),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text("g", color = Gabsy.OnAurora, fontWeight = FontWeight.Black, fontSize = 42.sp)
+                            Text("g", color = Gabsy.OnAurora, fontWeight = FontWeight.Black, fontSize = 38.sp)
                         }
                         Text(
                             "gabsy",
-                            fontWeight = FontWeight.ExtraBold, fontSize = 36.sp, letterSpacing = (-1).sp,
-                            modifier = Modifier.padding(top = 16.dp),
+                            fontWeight = FontWeight.ExtraBold, fontSize = 34.sp, letterSpacing = (-1).sp,
+                            modifier = Modifier.padding(top = 14.dp),
                         )
                         Text(
-                            if (register) "Buat akun untuk lanjut" else "Masuk untuk lihat feed temanmu",
+                            if (register) {
+                                "Buat akun, verifikasi email, lalu mulai"
+                            } else {
+                                "Selamat datang kembali"
+                            },
                             color = Gabsy.Mute, fontSize = 14.sp,
-                            modifier = Modifier.padding(top = 4.dp, bottom = 30.dp),
+                            modifier = Modifier.padding(top = 4.dp, bottom = 24.dp),
                         )
+
+                        // Toggle Masuk / Daftar berbentuk pill glass.
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(50))
+                                .background(Gabsy.Raised.copy(alpha = .66f))
+                                .border(1.dp, Gabsy.Edge, RoundedCornerShape(50))
+                                .padding(4.dp),
+                        ) {
+                            listOf(false to "Masuk", true to "Daftar").forEach { (isRegister, label) ->
+                                val selected = register == isRegister
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            if (selected) Gabsy.AuroraDiagonal
+                                            else Brush.linearGradient(
+                                                listOf(
+                                                    androidx.compose.ui.graphics.Color.Transparent,
+                                                    androidx.compose.ui.graphics.Color.Transparent,
+                                                ),
+                                            ),
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    TextButton(
+                                        onClick = {
+                                            register = isRegister
+                                            error = null
+                                            info = null
+                                        },
+                                        enabled = !busy && !resetBusy,
+                                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                                    ) {
+                                        Text(
+                                            label,
+                                            color = if (selected) Gabsy.OnAurora else Gabsy.Mute,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 14.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(20.dp))
 
                         if (register) {
                             OutlinedTextField(
                                 value = uname, onValueChange = { uname = it; error = null },
                                 label = { Text("Username") }, singleLine = true,
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Person, contentDescription = null, modifier = Modifier.size(20.dp))
+                                },
+                                colors = authFieldColors(),
                                 shape = RoundedCornerShape(18.dp),
                                 supportingText = { Text(USERNAME_RULE, fontSize = 11.sp) },
                                 keyboardOptions = KeyboardOptions(
@@ -368,6 +678,10 @@ fun AuthScreen() {
                         OutlinedTextField(
                             value = email, onValueChange = { email = it; error = null },
                             label = { Text("Email") }, singleLine = true,
+                            leadingIcon = {
+                                Icon(Icons.Filled.Email, contentDescription = null, modifier = Modifier.size(20.dp))
+                            },
+                            colors = authFieldColors(),
                             shape = RoundedCornerShape(18.dp),
                             keyboardOptions = KeyboardOptions(
                                 keyboardType = KeyboardType.Email,
@@ -379,6 +693,10 @@ fun AuthScreen() {
                         OutlinedTextField(
                             value = pass, onValueChange = { pass = it; error = null },
                             label = { Text("Kata sandi") }, singleLine = true,
+                            leadingIcon = {
+                                Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(20.dp))
+                            },
+                            colors = authFieldColors(),
                             shape = RoundedCornerShape(18.dp),
                             visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
                             trailingIcon = {
@@ -396,6 +714,16 @@ fun AuthScreen() {
                             keyboardActions = KeyboardActions(onDone = { submit() }),
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        if (register) {
+                            Text(
+                                "Setelah daftar, tautan verifikasi dikirim ke emailmu. " +
+                                    "Email terverifikasi membuat lupa kata sandi bisa dipakai dengan aman.",
+                                color = Gabsy.Mute,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                            )
+                        }
                         if (!register) {
                             Row(
                                 Modifier.fillMaxWidth(),
@@ -453,19 +781,11 @@ fun AuthScreen() {
                                 )
                             } else {
                                 Text(
-                                    if (register) "Buat akun" else "Masuk",
-                                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                                    if (register) "Buat akun & kirim verifikasi" else "Masuk",
+                                    fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
                                 )
                             }
                         }
-                        TextButton(
-                            onClick = { register = !register; error = null; info = null },
-                            enabled = !busy && !resetBusy,
-                            modifier = Modifier.padding(top = 8.dp),
-                        ) {
-                            Text(if (register) "Sudah punya akun? Masuk" else "Belum punya akun? Daftar")
-                        }
-
                         Spacer(Modifier.height(28.dp))
                         Text(
                             "Gabsy • musik & teman dalam satu tempat",

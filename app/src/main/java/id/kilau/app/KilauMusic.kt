@@ -1613,16 +1613,56 @@ object MusicState {
         }
     }
 
+    // Normalisasi judul/kueri untuk pencarian langsung: huruf kecil,
+    // tanda baca dibuang, spasi dirapikan. Dengan begitu mengetik "A"
+    // menampilkan judul berawalan A, lalu makin lengkap ketikannya
+    // makin persis judul yang tampil di urutan teratas.
+    private fun normTitle(s: String): String = s.lowercase()
+        .replace(Regex("[^a-z0-9 ]"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
+    private fun rankByTitle(tracks: List<Track>, q: String): List<Track> {
+        val query = normTitle(q)
+        if (query.isBlank()) return tracks
+        fun score(t: Track): Int {
+            val title = normTitle(t.title)
+            return when {
+                title == query -> 0
+                title.startsWith(query) -> 1
+                title.split(' ').any { it.startsWith(query) } -> 2
+                title.contains(query) -> 3
+                normTitle(t.channel).startsWith(query) -> 4
+                normTitle(t.channel).contains(query) -> 5
+                else -> 6
+            }
+        }
+        val ranked = tracks.withIndex()
+            .sortedWith(compareBy({ score(it.value) }, { it.index }))
+            .map { it.value }
+        // Tampilkan hanya yang judulnya memang cocok dengan ketikan.
+        // Kecocokan nama channel hanya dipakai kalau tidak ada judul
+        // yang cocok sama sekali, supaya hasil tidak kosong melompong
+        // saat pengguna mencari berdasarkan penyanyi.
+        val titleMatches = ranked.filter { score(it) <= 3 }
+        return if (titleMatches.isNotEmpty()) titleMatches else ranked.filter { score(it) <= 5 }
+    }
+
     suspend fun search(q: String) {
         heading = "Hasil untuk: $q"
         val key = q.lowercase()
         cache[key]?.let {
-            results = it
-            msg = null
+            results = rankByTitle(it, q)
+            msg = if (results.isEmpty()) "Tidak ada judul yang cocok dengan \"$q\"." else null
             return
         }
         fetch {
-            parseTracks(httpPost("search", itBody(query = q))).also { cache[key] = it }
+            val raw = parseTracks(httpPost("search", itBody(query = q)))
+            cache[key] = raw
+            rankByTitle(raw, q)
+        }
+        if (results.isEmpty() && msg == "Tidak ada hasil.") {
+            msg = "Tidak ada judul yang cocok dengan \"$q\"."
         }
     }
 

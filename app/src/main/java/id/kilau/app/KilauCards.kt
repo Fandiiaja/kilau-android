@@ -3,6 +3,7 @@ package id.kilau.app
 import android.graphics.BitmapFactory
 import android.text.format.DateUtils
 import android.util.Base64
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -22,6 +23,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -83,38 +88,18 @@ private fun rememberPostBitmap(image: String): ImageBitmap? {
 @Composable
 private fun PostPhoto(bmp: ImageBitmap?, burst: Boolean, onDoubleTap: () -> Unit) {
     val latest by rememberUpdatedState(onDoubleTap)
+    // Foto edge-to-edge tanpa bingkai kartu, seperti feed Instagram:
+    // tidak ada panel/border/shadow yang mengganggu di sekelilingnya.
     Box(
         Modifier
-            .padding(horizontal = 10.dp)
             .fillMaxWidth()
             .aspectRatio(4f / 5f)
-            .clip(RoundedCornerShape(23.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        Gabsy.Accent.copy(alpha = .28f),
-                        Gabsy.Accent2.copy(alpha = .20f),
-                        Gabsy.Accent3.copy(alpha = .22f),
-                    ),
-                ),
-            )
-            .border(1.dp, Color.White.copy(alpha = .10f), RoundedCornerShape(23.dp))
+            .background(Gabsy.Raised)
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { latest() }) },
     ) {
         if (bmp != null) {
             Image(bmp, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
-        // Vignette bawah yang sangat tipis membuat foto terasa menyatu
-        // dengan kartu tanpa menggelapkan isi foto.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = .16f)),
-                    ),
-                ),
-        )
         AnimatedVisibility(
             visible = burst,
             modifier = Modifier.align(Alignment.Center),
@@ -123,12 +108,12 @@ private fun PostPhoto(bmp: ImageBitmap?, burst: Boolean, onDoubleTap: () -> Unit
         ) {
             Box(
                 Modifier
-                    .size(112.dp)
+                    .size(88.dp)
                     .clip(CircleShape)
                     .background(Gabsy.AuroraDiagonal),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(KilauIcons.HeartFilled, null, Modifier.size(64.dp), tint = Gabsy.OnAurora)
+                Icon(KilauIcons.HeartFilled, null, Modifier.size(48.dp), tint = Gabsy.OnAurora)
             }
         }
     }
@@ -145,20 +130,16 @@ private fun PostAction(
     Row(
         Modifier
             .clip(RoundedCornerShape(50))
-            .background(
-                if (active) Gabsy.Like.copy(alpha = .13f)
-                else Gabsy.Raised.copy(alpha = if (Gabsy.dark) .62f else .72f),
-            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 8.dp),
+            .padding(horizontal = 7.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Icon(
             icon,
             description,
-            Modifier.size(22.dp),
-            tint = if (active) Gabsy.Like else Gabsy.Ink,
+            Modifier.size(25.dp),
+            tint = Gabsy.Ink,
         )
         if (count != null && count > 0) {
             Text(count.toString(), fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -193,38 +174,32 @@ fun PostCardV2(p: FeedPost) {
         }
     }
 
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp)
-            .padding(bottom = 18.dp)
-            .glassPanel(RoundedCornerShape(29.dp), alpha = .94f, shadow = 7.dp)
-            .padding(bottom = 16.dp),
-    ) {
+    // Tanpa kartu: postingan mengalir flat di feed, dipisah garis tipis.
+    Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .clickable { PeopleUi.open(p.authorId) }
-                .padding(start = 14.dp, end = 8.dp, top = 13.dp, bottom = 12.dp),
+                .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 Modifier
-                    .size(44.dp)
-                    .border(2.dp, Gabsy.Aurora, CircleShape)
-                    .padding(2.5.dp),
+                    .size(38.dp)
+                    .border(1.5.dp, Gabsy.Aurora, CircleShape)
+                    .padding(2.dp),
             ) {
                 UserAvatar(p.authorId, shownName, Modifier.fillMaxSize())
             }
-            Column(Modifier.padding(start = 11.dp).weight(1f)) {
+            Column(Modifier.padding(start = 10.dp).weight(1f)) {
                 Text(
                     shownName,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
+                    fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(agoShort(p.createdAt), fontSize = 12.sp, color = Gabsy.Mute)
+                Text(agoShort(p.createdAt), fontSize = 11.sp, color = Gabsy.Mute)
             }
             OwnerMenu(p)
         }
@@ -236,9 +211,9 @@ fun PostCardV2(p: FeedPost) {
             burst = true
         }
         Row(
-            Modifier.padding(start = 14.dp, end = 14.dp, top = 13.dp),
+            Modifier.padding(start = 8.dp, end = 8.dp, top = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Box(Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
                 PostAction(
@@ -265,7 +240,7 @@ fun PostCardV2(p: FeedPost) {
                 active = saved,
             ) { saved = !saved }
         }
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
+        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp)) {
             Text(
                 "${maxOf(0L, p.likes)} suka",
                 fontWeight = FontWeight.Bold,
@@ -281,8 +256,62 @@ fun PostCardV2(p: FeedPost) {
                     },
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = 3.dp),
                 )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(Gabsy.Line.copy(alpha = .65f)),
+        )
+    }
+}
+
+// Penampil postingan profil ala Instagram: ketuk foto di grid, lalu
+// scroll ke bawah/atas melewati postingan lain milik pengguna itu,
+// mulai dari foto yang diketuk.
+@Composable
+fun ProfilePostsViewer(
+    username: String,
+    posts: List<FeedPost>,
+    startIndex: Int,
+    onClose: () -> Unit,
+) {
+    BackHandler { onClose() }
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = startIndex.coerceIn(0, maxOf(0, posts.size - 1)),
+    )
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Gabsy.Bg),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(42.dp)
+                    .glassPanel(CircleShape, alpha = .90f, shadow = 4.dp)
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("‹", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Gabsy.Ink)
+            }
+            Column(Modifier.padding(start = 12.dp)) {
+                Text("Postingan", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+                Text(username, color = Gabsy.Mute, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+            itemsIndexed(posts, key = { _, post -> post.id }) { _, post ->
+                PostCardV2(post)
             }
         }
     }

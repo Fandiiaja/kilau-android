@@ -11,6 +11,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,7 +43,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +66,67 @@ private fun estimatePosMs(nowMs: Long, withOffset: Boolean): Long {
 private fun fmtTime(ms: Long): String {
     val sec = (ms / 1000).coerceAtLeast(0)
     return "%d:%02d".format(sec / 60, sec % 60)
+}
+
+
+// Progress tipis ala pemutar musik: garis 4dp + titik kecil, bisa
+// diketuk dan digeser. Slider bawaan Material terlalu tebal/gede
+// sehingga layar terasa sempit.
+@Composable
+private fun ThinProgress(
+    frac: Float,
+    enabled: Boolean,
+    onDrag: (Float) -> Unit,
+    onSeek: (Float) -> Unit,
+) {
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    onSeek((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        onDrag((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        onDrag((change.position.x / size.width.toFloat()).coerceIn(0f, 1f))
+                    },
+                    onDragEnd = { onSeek(-1f) },
+                    onDragCancel = { onSeek(-1f) },
+                )
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val f = frac.coerceIn(0f, 1f)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color.White.copy(alpha = .25f)),
+        )
+        Box(
+            Modifier
+                .width(maxWidth * f)
+                .height(4.dp)
+                .clip(RoundedCornerShape(50))
+                .background(Color.White),
+        )
+        Box(
+            Modifier
+                .offset { IntOffset(((maxWidth * f) - 6.dp).roundToPx(), 0) }
+                .size(12.dp)
+                .clip(CircleShape)
+                .background(Color.White),
+        )
+    }
 }
 
 @Composable
@@ -128,21 +193,19 @@ fun NowPlayingScreen() {
     val next = MusicState.queue.getOrNull(MusicState.qIndex + 1)
     val nextThumb = rememberThumb(next?.thumb ?: "")
 
-    // Layar penuh imersif hitam-putih glass: cover memenuhi layar,
-    // lalu memudar ke hitam pekat di bagian kontrol. Tidak ada kartu
-    // cover kecil di tengah, jadi tidak terasa sempit.
+    // Hitam-putih glass yang lega: latar cover diblur dan diredupkan,
+    // cover utama tampil persegi proporsional di tengah (tidak di-crop
+    // layar penuh sampai teks cover jadi raksasa), kontrol ringkas.
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (thumb != null) {
             Image(
                 bitmap = thumb,
-                contentDescription = track.title,
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .matchParentSize()
                     .let { m ->
-                        if (showLyrics && Build.VERSION.SDK_INT >= 31) m.blur(28.dp)
-                        else if (showLyrics) m.alpha(.45f)
-                        else m
+                        if (Build.VERSION.SDK_INT >= 31) m.blur(56.dp) else m.alpha(.30f)
                     },
             )
         } else {
@@ -170,10 +233,9 @@ fun NowPlayingScreen() {
                 .matchParentSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = .58f),
-                        .30f to Color.Transparent,
-                        .52f to Color.Transparent,
-                        .76f to Color.Black.copy(alpha = .88f),
+                        0f to Color.Black.copy(alpha = .62f),
+                        .35f to Color.Black.copy(alpha = .38f),
+                        .72f to Color.Black.copy(alpha = .82f),
                         1f to Color.Black,
                     ),
                 ),
@@ -205,8 +267,8 @@ fun NowPlayingScreen() {
                             track.channel
                         },
                         color = Color.White,
-                        fontSize = 19.sp,
-                        lineHeight = 23.sp,
+                        fontSize = 16.sp,
+                        lineHeight = 20.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -223,7 +285,7 @@ fun NowPlayingScreen() {
                 ) {
                     Box(
                         Modifier
-                            .size(42.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
                             .background(if (showLyrics) Color.White else Color.Transparent)
                             .clickable { showLyrics = !showLyrics },
@@ -233,12 +295,12 @@ fun NowPlayingScreen() {
                             "Aa",
                             color = if (showLyrics) Color.Black else Color.White,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 15.sp,
+                            fontSize = 13.sp,
                         )
                     }
                     Box(
                         Modifier
-                            .size(42.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
                             .clickable { showQueue = true },
                         contentAlignment = Alignment.Center,
@@ -247,12 +309,12 @@ fun NowPlayingScreen() {
                             Icons.Filled.QueueMusic,
                             contentDescription = "Antrian",
                             tint = Color.White,
-                            modifier = Modifier.size(23.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                     Box(
                         Modifier
-                            .size(42.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
                             .clickable { MusicState.nowPlayingOpen = false },
                         contentAlignment = Alignment.Center,
@@ -261,40 +323,70 @@ fun NowPlayingScreen() {
                             Icons.Filled.KeyboardArrowDown,
                             contentDescription = "Tutup",
                             tint = Color.White,
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(24.dp),
                         )
                     }
                 }
             }
 
-            if (showLyrics) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(vertical = 16.dp)
-                        .clip(RoundedCornerShape(30.dp))
-                        .background(Color.Black.copy(alpha = .52f))
-                        .border(1.dp, Color.White.copy(alpha = .15f), RoundedCornerShape(30.dp))
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                ) {
-                    LyricsArea(
-                        lines = lines,
-                        plain = LyricsState.plain,
-                        note = LyricsState.note,
-                        loading = LyricsState.loading,
-                        active = active,
-                        listState = listState,
-                    )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (showLyrics) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(Color.Black.copy(alpha = .52f))
+                            .border(1.dp, Color.White.copy(alpha = .15f), RoundedCornerShape(26.dp))
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                    ) {
+                        LyricsArea(
+                            lines = lines,
+                            plain = LyricsState.plain,
+                            note = LyricsState.note,
+                            loading = LyricsState.loading,
+                            active = active,
+                            listState = listState,
+                        )
+                    }
+                } else {
+                    // Cover persegi proporsional: sisi mengikuti ruang
+                    // yang tersedia, tidak pernah lebih besar dari layar.
+                    BoxWithConstraints(contentAlignment = Alignment.Center) {
+                        val side = minOf(maxWidth, maxHeight)
+                        Box(
+                            Modifier
+                                .size(side)
+                                .shadow(18.dp, RoundedCornerShape(26.dp), spotColor = Color.Black.copy(alpha = .55f))
+                                .clip(RoundedCornerShape(26.dp))
+                                .background(Color(0xFF1A1A1A))
+                                .border(1.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(26.dp))
+                                .clickable { showLyrics = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (thumb != null) {
+                                Image(
+                                    bitmap = thumb,
+                                    contentDescription = track.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Filled.PlayArrow,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = .30f),
+                                    modifier = Modifier.size(72.dp),
+                                )
+                            }
+                        }
+                    }
                 }
-            } else {
-                // Area cover kosong: ketuk untuk membuka lirik.
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .clickable { showLyrics = true },
-                )
             }
 
             // Toggle Cover/Lirik berbentuk pill glass, seperti toggle
@@ -315,8 +407,8 @@ fun NowPlayingScreen() {
                         val selected = showLyrics == lyrics
                         Row(
                             Modifier
-                                .width(108.dp)
-                                .height(40.dp)
+                                .width(96.dp)
+                                .height(36.dp)
                                 .clip(RoundedCornerShape(50))
                                 .background(if (selected) Color.White.copy(alpha = .24f) else Color.Transparent)
                                 .clickable { showLyrics = lyrics },
@@ -350,7 +442,7 @@ fun NowPlayingScreen() {
                 }
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(14.dp))
 
             // Judul, artis, pratinjau lirik aktif, dan shuffle.
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -359,34 +451,34 @@ fun NowPlayingScreen() {
                         track.title,
                         color = Color.White,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 26.sp,
-                        lineHeight = 30.sp,
+                        fontSize = 21.sp,
+                        lineHeight = 25.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         track.channel,
                         color = Color.White.copy(alpha = .66f),
-                        fontSize = 16.sp,
+                        fontSize = 14.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 3.dp),
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                     if (lyricPreview.isNotBlank()) {
                         Text(
                             lyricPreview,
                             color = Color.White.copy(alpha = .82f),
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 7.dp),
+                            modifier = Modifier.padding(top = 5.dp),
                         )
                     }
                 }
                 GlassCircleButton(
                     description = "Acak",
-                    size = 54.dp,
+                    size = 44.dp,
                     filled = MusicState.shuffle,
                     onClick = { MusicState.toggleShuffle() },
                 ) {
@@ -394,31 +486,24 @@ fun NowPlayingScreen() {
                         Icons.Filled.Shuffle,
                         contentDescription = "Acak",
                         tint = if (MusicState.shuffle) Color.Black else Color.White,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
 
             // Progres putih tipis di atas hitam.
             val sliderValue = dragFrac ?: if (durMs > 0) (posMs.toFloat() / durMs).coerceIn(0f, 1f) else 0f
-            Slider(
-                value = sliderValue,
-                onValueChange = { dragFrac = it },
-                onValueChangeFinished = {
-                    dragFrac?.let { MusicState.seekTo(it * MusicState.durS) }
+            ThinProgress(
+                frac = sliderValue,
+                enabled = durMs > 0,
+                onDrag = { dragFrac = it },
+                onSeek = { frac ->
+                    val target = if (frac >= 0f) frac else dragFrac
+                    target?.let { MusicState.seekTo(it * MusicState.durS) }
                     dragFrac = null
                 },
-                enabled = durMs > 0,
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
-                    activeTrackColor = Color.White,
-                    inactiveTrackColor = Color.White.copy(alpha = .28f),
-                    disabledThumbColor = Color.White.copy(alpha = .55f),
-                    disabledActiveTrackColor = Color.White.copy(alpha = .55f),
-                    disabledInactiveTrackColor = Color.White.copy(alpha = .20f),
-                ),
             )
             Row(
                 Modifier.fillMaxWidth(),
@@ -454,7 +539,7 @@ fun NowPlayingScreen() {
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
 
             // Kontrol utama: lirik, prev, play besar tanpa lingkaran,
             // next, antrian dalam lingkaran putih.
@@ -465,7 +550,7 @@ fun NowPlayingScreen() {
             ) {
                 GlassCircleButton(
                     description = "Lirik",
-                    size = 54.dp,
+                    size = 46.dp,
                     filled = showLyrics,
                     onClick = { showLyrics = !showLyrics },
                 ) {
@@ -473,12 +558,12 @@ fun NowPlayingScreen() {
                         "Aa",
                         color = if (showLyrics) Color.Black else Color.White,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 16.sp,
+                        fontSize = 14.sp,
                     )
                 }
                 Box(
                     Modifier
-                        .size(62.dp)
+                        .size(54.dp)
                         .clip(CircleShape)
                         .clickable { MusicState.prev() },
                     contentAlignment = Alignment.Center,
@@ -487,12 +572,12 @@ fun NowPlayingScreen() {
                         Icons.Filled.SkipPrevious,
                         contentDescription = "Sebelumnya",
                         tint = Color.White,
-                        modifier = Modifier.size(42.dp),
+                        modifier = Modifier.size(38.dp),
                     )
                 }
                 Box(
                     Modifier
-                        .size(84.dp)
+                        .size(68.dp)
                         .clip(CircleShape)
                         .clickable { MusicState.togglePlay() },
                     contentAlignment = Alignment.Center,
@@ -501,12 +586,12 @@ fun NowPlayingScreen() {
                         if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (isPlaying) "Jeda" else "Putar",
                         tint = Color.White,
-                        modifier = Modifier.size(if (isPlaying) 62.dp else 72.dp),
+                        modifier = Modifier.size(if (isPlaying) 50.dp else 58.dp),
                     )
                 }
                 Box(
                     Modifier
-                        .size(62.dp)
+                        .size(54.dp)
                         .clip(CircleShape)
                         .clickable { MusicState.next() },
                     contentAlignment = Alignment.Center,
@@ -515,12 +600,12 @@ fun NowPlayingScreen() {
                         Icons.Filled.SkipNext,
                         contentDescription = "Berikutnya",
                         tint = Color.White,
-                        modifier = Modifier.size(42.dp),
+                        modifier = Modifier.size(38.dp),
                     )
                 }
                 GlassCircleButton(
                     description = "Antrian",
-                    size = 56.dp,
+                    size = 50.dp,
                     filled = true,
                     onClick = { showQueue = true },
                 ) {
@@ -528,33 +613,12 @@ fun NowPlayingScreen() {
                         Icons.Filled.QueueMusic,
                         contentDescription = "Antrian",
                         tint = Color.Black,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(23.dp),
                     )
                 }
             }
 
-            // Diagnostik mesin/alasan jeda otomatis tetap ditampilkan
-            // kecil supaya masalah playback mudah dilaporkan.
-            MusicState.diag?.let {
-                Text(
-                    it,
-                    color = Color.White.copy(alpha = .58f),
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = .07f))
-                        .border(1.dp, Color.White.copy(alpha = .09f), RoundedCornerShape(50))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
 
             // Bar "Setelah ini" glass di paling bawah.
             Row(
@@ -564,7 +628,7 @@ fun NowPlayingScreen() {
                     .background(Color.White.copy(alpha = .10f))
                     .border(1.dp, Color.White.copy(alpha = .14f), RoundedCornerShape(24.dp))
                     .clickable { showQueue = true }
-                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (nextThumb != null) {
@@ -572,13 +636,13 @@ fun NowPlayingScreen() {
                         bitmap = nextThumb,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(13.dp)),
+                        modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)),
                     )
                 } else {
                     Box(
                         Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(13.dp))
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(Color.White.copy(alpha = .14f)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -614,7 +678,7 @@ fun NowPlayingScreen() {
                 )
                 Box(
                     Modifier
-                        .size(46.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
                         .background(if (MusicState.shuffle) Color.White else Color.Transparent)
                         .clickable { MusicState.toggleShuffle() },
@@ -629,7 +693,7 @@ fun NowPlayingScreen() {
                 }
                 Box(
                     Modifier
-                        .size(46.dp)
+                        .size(42.dp)
                         .clip(CircleShape)
                         .clickable { showQueue = true },
                     contentAlignment = Alignment.Center,
@@ -721,12 +785,12 @@ fun NowPlayingScreen() {
                                         bitmap = bmp,
                                         contentDescription = null,
                                         contentScale = ContentScale.Crop,
-                                        modifier = Modifier.size(46.dp).clip(RoundedCornerShape(12.dp)),
+                                        modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)),
                                     )
                                 } else {
                                     Box(
                                         Modifier
-                                            .size(46.dp)
+                                            .size(42.dp)
                                             .clip(RoundedCornerShape(12.dp))
                                             .background(Color(0xFF262626)),
                                     )

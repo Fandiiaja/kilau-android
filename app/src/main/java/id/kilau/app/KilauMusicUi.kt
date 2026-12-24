@@ -633,11 +633,14 @@ fun MusicScreen(onExit: () -> Unit = {}) {
         }
         LyricsState.fetch(t, MusicState.durS)
     }
-    // Hasil langsung sambil mengetik: 500ms setelah jeda ngetik, cari otomatis.
+    // Hasil langsung sambil mengetik, mulai dari 1 huruf: ketik "A"
+    // langsung muncul judul berawalan A, dan urutannya makin persis
+    // mengikuti ketikan sampai judul lengkap. Debounce singkat supaya
+    // tidak menembak server di setiap huruf tanpa jeda.
     LaunchedEffect(q) {
         val text = q.trim()
-        if (text.length < 2 || text.contains("youtu")) return@LaunchedEffect
-        delay(500)
+        if (text.isEmpty() || text.contains("youtu")) return@LaunchedEffect
+        delay(350)
         MusicState.search(text)
     }
     fun submit() {
@@ -732,32 +735,6 @@ fun MusicScreen(onExit: () -> Unit = {}) {
                     .background(MaterialTheme.colorScheme.error.copy(alpha = .10f))
                     .padding(horizontal = 13.dp, vertical = 9.dp),
             )
-        }
-        MusicState.diag?.let {
-            Row(
-                Modifier
-                    .padding(horizontal = 16.dp, vertical = 3.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Gabsy.Panel.copy(alpha = .72f))
-                    .border(1.dp, Gabsy.Edge, RoundedCornerShape(50))
-                    .padding(horizontal = 11.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(Gabsy.Accent3),
-                )
-                Text(
-                    it,
-                    color = Gabsy.Mute,
-                    fontSize = 10.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 7.dp),
-                )
-            }
         }
         when (tab) {
             0 -> HomeTab(Modifier.weight(1f).fillMaxWidth())
