@@ -941,6 +941,9 @@ object MusicState {
     var durS by mutableDoubleStateOf(0.0)
     var pState by mutableIntStateOf(-1)
     @Volatile var posAt = 0L
+    // Untuk Dynamic Island: pulau hanya muncul saat aplikasi di luar
+    // layar (background), dan sembunyi lagi begitu aplikasi dibuka.
+    @Volatile var appInForeground = true
     var lyricOffsetMs by mutableLongStateOf(0L)
 
     fun lyricOffsetFor(id: String): Long =
@@ -1494,35 +1497,73 @@ object MusicState {
     }
 
     // Ambil "My Mix" dari YouTube untuk lagu benih, tambahkan ke antrian.
+    // Satu radio YouTube mentok sekitar 50 lagu dan isinya cenderung
+    // satu pola. Supaya antrian panjang dan tidak monoton ("template"),
+    // setelah gelombang pertama kita ambil radio lanjutan dari beberapa
+    // lagu berbeda channel di gelombang itu, lalu hasilnya diselingi
+    // dan didedupe. Target antrian ratusan lagu, bukan 50.
     private suspend fun extendRadio(seed: Track, gen: Int = radioGen) {
         if (!radioSeeds.add(seed.id)) return
         try {
-            val radio = withContext(Dispatchers.IO) {
+            val first = withContext(Dispatchers.IO) {
                 parseRadio(httpPost("next", itBody(videoId = seed.id)), seed.id)
             }
-            // Radio dari lagu lama yang sudah diganti pengguna tidak
-            // boleh menempel ke antrian lagu baru; itu yang membuat
-            // lagu sebelumnya tiba-tiba muncul lagi di antrian.
             if (gen != radioGen) return
-            if (radio.isEmpty()) return
-            radioOrder = radioOrder + radio
-            val played = queue.take(qIndex + 1)
-            val queuedIds = queue.map { it.id }.toHashSet()
-            val queuedTitles = queue.map {
-                (it.title + "|" + it.channel).lowercase()
-            }.toHashSet()
-            val rest = ArrayList(queue.drop(qIndex + 1))
-            for (t in radio) {
-                val key = (t.title + "|" + t.channel).lowercase()
-                if (t.id !in queuedIds && key !in queuedTitles) {
-                    queuedIds.add(t.id)
-                    queuedTitles.add(key)
-                    rest.add(t)
-                }
+            if (first.isEmpty()) return
+            appendRadio(first, gen)
+            // Benih lanjutan: lagu-lagu dari channel berbeda, tersebar
+            // di gelombang pertama, supaya arah radionya bercabang.
+            val extraSeeds = first
+                .filter { it.id != seed.id }
+                .distinctBy { it.channel.lowercase() }
+                .filterIndexed { i, _ -> i % 3 == 1 }
+                .take(5)
+            for (extra in extraSeeds) {
+                if (gen != radioGen) return
+                if (queue.size >= 300) return
+                if (!radioSeeds.add(extra.id)) continue
+                val wave = runCatching {
+                    withContext(Dispatchers.IO) {
+                        parseRadio(httpPost("next", itBody(videoId = extra.id)), extra.id)
+                    }
+                }.getOrNull() ?: continue
+                if (gen != radioGen) return
+                appendRadio(wave, gen)
             }
-            queue = played + (if (shuffle) rest.shuffled() else rest.toList())
         } catch (_: Exception) {
         }
+    }
+
+    private fun appendRadio(radio: List<Track>, gen: Int) {
+        if (gen != radioGen || radio.isEmpty()) return
+        radioOrder = radioOrder + radio
+        val played = queue.take(qIndex + 1)
+        val queuedIds = queue.map { it.id }.toHashSet()
+        val queuedTitles = queue.map {
+            (it.title + "|" + it.channel).lowercase()
+        }.toHashSet()
+        // Batasi lagu dari channel yang sama di antrian mendatang
+        // supaya tidak berderet satu artis terus.
+        val channelCount = HashMap<String, Int>()
+        for (t in queue.drop(qIndex + 1)) {
+            val c = t.channel.lowercase()
+            channelCount[c] = (channelCount[c] ?: 0) + 1
+        }
+        val fresh = ArrayList<Track>()
+        for (t in radio) {
+            val key = (t.title + "|" + t.channel).lowercase()
+            val c = t.channel.lowercase()
+            if (t.id in queuedIds || key in queuedTitles) continue
+            if ((channelCount[c] ?: 0) >= 4) continue
+            queuedIds.add(t.id)
+            queuedTitles.add(key)
+            channelCount[c] = (channelCount[c] ?: 0) + 1
+            fresh.add(t)
+        }
+        if (fresh.isEmpty()) return
+        val rest = queue.drop(qIndex + 1) +
+            (if (shuffle) fresh.shuffled() else fresh)
+        queue = (played + rest).take(320)
     }
 
     fun toggleShuffle() {
@@ -1826,6 +1867,7 @@ object MusicState {
     // di MainActivity dan jeda-saat-loading membuat service tidak
     // pernah menyala.
     fun onAppBackground() {
+        appInForeground = false
         if (current == null) return
         if (wantPlay || pState == 1 || pState == 3) {
             startService()
@@ -1834,6 +1876,7 @@ object MusicState {
     }
 
     fun appResumed() {
+        appInForeground = true
         if (!usingDirect) wakeWeb()
     }
 
@@ -1893,19 +1936,39 @@ object MusicState {
     // Beranda personal: rak dari riwayat dengar lokal dulu ("Sering
     // diputar" + "Mix untuk kamu" dari radio My Mix), lalu rak resmi YT
     // Music yang sudah disaring dari dangdut.
-    suspend fun popular() {
+    private var homeRefreshCount = 0
+    var homeRefreshing by mutableStateOf(false)
+
+    // refresh=true: tarik ulang beranda dengan benih dan urutan yang
+    // diacak, supaya lagu yang muncul berganti, bukan itu-itu saja.
+    suspend fun popular(refresh: Boolean = false) {
         heading = "Beranda"
-        loading = true
+        if (refresh) {
+            homeRefreshCount++
+            homeRefreshing = true
+        } else {
+            loading = true
+        }
         msg = null
+        val seedSalt = homeRefreshCount
         val out = ArrayList<Shelf>()
         val top = MusicHistory.top(10)
         if (top.isNotEmpty()) {
-            out.add(Shelf("Sering diputar", top))
+            out.add(Shelf("Sering diputar", if (refresh) top.shuffled() else top))
             try {
+                val seedTrack = if (refresh) top.random() else top[0]
                 val mix = withContext(Dispatchers.IO) {
-                    parseRadio(httpPost("next", itBody(videoId = top[0].id)), top[0].id)
+                    parseRadio(httpPost("next", itBody(videoId = seedTrack.id)), seedTrack.id)
                 }
-                if (mix.isNotEmpty()) out.add(Shelf("Mix untuk kamu", (top + mix).distinctBy { it.id }))
+                if (mix.isNotEmpty()) {
+                    val mixTracks = (top + mix).distinctBy { it.id }
+                    out.add(
+                        Shelf(
+                            "Mix untuk kamu",
+                            if (refresh) mixTracks.shuffled() else mixTracks,
+                        )
+                    )
+                }
             } catch (_: Exception) {
             }
         }
@@ -1916,27 +1979,57 @@ object MusicState {
                     if (kept.isEmpty()) null else Shelf(s.title, kept)
                 }
             }
-            out.addAll(home)
+            out.addAll(
+                if (refresh) {
+                    home.shuffled().map { Shelf(it.title, it.tracks.shuffled()) }
+                } else {
+                    home
+                }
+            )
         } catch (e: Exception) {
             msg = "Gagal memuat: ${e.message ?: ""}"
         }
         shelves = out
         loading = false
-        val genres = listOf(
-            "Pop Indonesia" to "lagu pop indonesia terpopuler",
-            "Indie Indonesia" to "lagu indie indonesia terbaik",
-            "Rock Indonesia" to "lagu rock indonesia",
-            "Santai & Akustik" to "lagu santai akustik",
+        // Query genre bergeser tiap refresh supaya hasil raknya berganti.
+        val genreQueries = listOf(
+            "Pop Indonesia" to listOf(
+                "lagu pop indonesia terpopuler",
+                "lagu pop indonesia terbaru",
+                "hits pop indonesia",
+                "lagu indonesia viral terbaru",
+            ),
+            "Indie Indonesia" to listOf(
+                "lagu indie indonesia terbaik",
+                "indie pop indonesia",
+                "lagu indie lokal santai",
+                "folk indie indonesia",
+            ),
+            "Rock Indonesia" to listOf(
+                "lagu rock indonesia",
+                "band rock indonesia legendaris",
+                "rock alternatif indonesia",
+                "lagu rock indonesia terbaru",
+            ),
+            "Santai & Akustik" to listOf(
+                "lagu santai akustik",
+                "akustik indonesia santai",
+                "lagu akustik cover indonesia",
+                "musik santai sore hari",
+            ),
         )
-        for ((name, q) in genres) {
+        for ((name, queries) in genreQueries) {
+            val q = queries[seedSalt % queries.size]
             try {
                 val r = withContext(Dispatchers.IO) {
-                    parseTracks(httpPost("search", itBody(query = q))).filterNot(::isDangdut).take(14)
+                    parseTracks(httpPost("search", itBody(query = q))).filterNot(::isDangdut)
                 }
-                if (r.isNotEmpty()) shelves = shelves + Shelf(name, r)
+                val picked = (if (refresh) r.shuffled() else r).take(14)
+                if (picked.isNotEmpty()) shelves = shelves + Shelf(name, picked)
             } catch (_: Exception) {
             }
         }
+        homeRefreshing = false
     }
 
     // Normalisasi judul/kueri untuk pencarian langsung: huruf kecil,
