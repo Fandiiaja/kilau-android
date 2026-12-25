@@ -413,22 +413,20 @@ class KilauMusicService : Service() {
 
 
     // ---------- Dynamic Island ----------
-    // Lirik di notifikasi tidak tampil di XOS, jadi penggantinya
-    // pulau melayang (overlay) di bagian atas layar saat aplikasi
-    // di luar. Kecil: cover + judul. Diketuk: membesar menampilkan
-    // judul, lirik yang sedang dinyanyikan + baris berikutnya, dan
-    // tombol lagu sebelumnya / putar-jeda / lagu berikutnya.
-    // Lirik hanya tampil saat pulau membesar sepenuhnya.
+    // Meniru referensi pemilik: pulau kecil abu-abu kaca di atas layar
+    // berisi ikon gelombang + baris lirik yang sedang dinyanyikan.
+    // Diketuk membesar: gelombang/cover, judul + artis, tombol lagu
+    // sebelumnya / putar-jeda / lagu berikutnya, dan lirik di bawahnya.
     // Butuh izin "tampil di atas aplikasi lain" dari pengguna.
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun pillBg(radiusDp: Int, color: Int = Color.BLACK): GradientDrawable =
+    private fun pillBg(radiusDp: Int, color: Int): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dp(radiusDp).toFloat()
             setColor(color)
-            setStroke(dp(1), Color.argb(70, 255, 255, 255))
+            setStroke(dp(1), Color.argb(55, 255, 255, 255))
         }
 
     private fun islandText(
@@ -443,54 +441,63 @@ class KilauMusicService : Service() {
         ellipsize = TextUtils.TruncateAt.END
     }
 
+    private fun waveBadge(sizeDp: Int): TextView = TextView(this).apply {
+        text = "≋"
+        textSize = if (sizeDp > 40) 24f else 17f
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.BLACK)
+        }
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+    }
+
     private fun controlBtn(label: String, big: Boolean, onTap: () -> Unit): TextView =
         TextView(this).apply {
             text = label
-            textSize = if (big) 20f else 16f
+            textSize = if (big) 17f else 19f
             setTextColor(if (big) Color.BLACK else Color.WHITE)
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(if (big) Color.WHITE else Color.argb(45, 255, 255, 255))
+            if (big) {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.WHITE)
+                }
             }
-            val size = dp(if (big) 54 else 44)
-            layoutParams = LinearLayout.LayoutParams(size, size).apply {
-                marginStart = dp(10)
-                marginEnd = dp(10)
-            }
+            val size = dp(if (big) 46 else 40)
+            layoutParams = LinearLayout.LayoutParams(size, size)
             setOnClickListener { onTap() }
         }
 
     private fun buildIsland(): LinearLayout {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = pillBg(28)
-            setPadding(dp(12), dp(9), dp(12), dp(9))
-            elevation = dp(10).toFloat()
+            // Abu-abu kaca seperti referensi, bukan hitam pekat.
+            background = pillBg(30, Color.argb(232, 58, 58, 62))
+            setPadding(dp(12), dp(9), dp(14), dp(9))
+            elevation = dp(12).toFloat()
         }
-        // Baris kecil: cover + judul + status.
+        // Pulau kecil: gelombang + lirik berjalan + titik-titik.
         val headRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        islandCover = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            background = pillBg(10, Color.DKGRAY)
-            clipToOutline = true
+        islandCover = null
+        headRow.addView(waveBadge(34))
+        islandTitle = islandText(14f, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+            ).apply { marginStart = dp(11) }
         }
-        islandTitle = islandText(13f, bold = true).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(150), LinearLayout.LayoutParams.WRAP_CONTENT)
-                .apply { marginStart = dp(10) }
-        }
-        islandState = islandText(14f, bold = true).apply {
+        islandState = islandText(15f, bold = true, color = Color.argb(220, 255, 255, 255)).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { marginStart = dp(8) }
         }
-        headRow.addView(islandCover)
         headRow.addView(islandTitle)
         headRow.addView(islandState)
         headRow.setOnClickListener { setIslandExpanded(!islandExpanded) }
@@ -501,36 +508,44 @@ class KilauMusicService : Service() {
         }
         root.addView(headRow)
 
-        // Bagian membesar: judul besar, channel, lirik, kontrol.
+        // Pulau membesar: judul + artis + kontrol, lirik di bawahnya.
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setPadding(dp(4), dp(10), dp(4), dp(2))
+            setPadding(dp(2), dp(12), dp(2), dp(4))
         }
-        islandBigTitle = islandText(17f, bold = true).apply {
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        topRow.addView(waveBadge(52))
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
+            ).apply { marginStart = dp(12) }
+        }
+        islandBigTitle = islandText(16f, bold = true)
+        islandChannel = islandText(13f, color = Color.argb(190, 255, 255, 255))
+        titleCol.addView(islandBigTitle)
+        titleCol.addView(islandChannel)
+        topRow.addView(titleCol)
+        topRow.addView(controlBtn("‹‹", big = false) { MusicState.prev() })
+        islandPlayBtn = controlBtn("❚❚", big = true) { MusicState.togglePlay() }
+        topRow.addView(islandPlayBtn)
+        topRow.addView(controlBtn("››", big = false) { MusicState.next() })
+        topRow.setOnClickListener { setIslandExpanded(false) }
+        box.addView(topRow)
+
+        islandLyric = islandText(15f, bold = true).apply {
             maxLines = 2
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            )
+            ).apply { topMargin = dp(14) }
         }
-        islandChannel = islandText(12f, color = Color.argb(180, 255, 255, 255)).apply {
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            )
-        }
-        islandLyric = islandText(16f, bold = true).apply {
-            maxLines = 2
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(12) }
-        }
-        islandNextLyric = islandText(13f, color = Color.argb(160, 255, 255, 255)).apply {
+        islandNextLyric = islandText(13f, color = Color.argb(165, 255, 255, 255)).apply {
             maxLines = 2
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
@@ -543,35 +558,21 @@ class KilauMusicService : Service() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(10) }
+            ).apply { topMargin = dp(9) }
         }
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        val hideHint = islandText(11f, color = Color.argb(140, 255, 255, 255)).apply {
+            text = "Ketuk judul untuk mengecilkan • tekan lama pulau kecil untuk menyembunyikan"
             gravity = Gravity.CENTER
+            maxLines = 2
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(8) }
+            ).apply { topMargin = dp(7) }
         }
-        controls.addView(controlBtn("‹‹", big = false) { MusicState.prev() })
-        islandPlayBtn = controlBtn("❚❚", big = true) { MusicState.togglePlay() }
-        controls.addView(islandPlayBtn)
-        controls.addView(controlBtn("››", big = false) { MusicState.next() })
-        val hideBtn = islandText(11f, color = Color.argb(150, 255, 255, 255)).apply {
-            text = "Tekan lama pulau untuk menyembunyikan"
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(8) }
-        }
-        box.addView(islandBigTitle)
-        box.addView(islandChannel)
         box.addView(islandLyric)
         box.addView(islandNextLyric)
         box.addView(islandTime)
-        box.addView(controls)
-        box.addView(hideBtn)
+        box.addView(hideHint)
         islandExpandedBox = box
         root.addView(box)
         return root
@@ -579,7 +580,7 @@ class KilauMusicService : Service() {
 
     private fun islandParams(): WindowManager.LayoutParams =
         WindowManager.LayoutParams(
-            if (islandExpanded) dp(340) else WindowManager.LayoutParams.WRAP_CONTENT,
+            resources.displayMetrics.widthPixels - dp(20),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -587,7 +588,8 @@ class KilauMusicService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = dp(10)
+            // Di bawah jam/status bar, seperti referensi.
+            y = dp(34)
         }
 
     private fun setIslandExpanded(expanded: Boolean) {
@@ -599,8 +601,8 @@ class KilauMusicService : Service() {
                 ?.updateViewLayout(root, islandParams())
         }
         root.alpha = 0.4f
-        root.scaleX = 0.92f
-        root.scaleY = 0.92f
+        root.scaleX = 0.94f
+        root.scaleY = 0.94f
         root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).start()
         updateIsland()
     }
@@ -639,9 +641,10 @@ class KilauMusicService : Service() {
             root.animate().alpha(1f).setDuration(250).start()
         }
         ensureLyrics(t)
-        islandTitle?.text = t.title
-        islandState?.text = if (playing()) "♪" else "❚❚"
-        if (art != null) islandCover?.setImageBitmap(art)
+        // Pulau kecil menampilkan baris lirik berjalan seperti
+        // referensi; judul lagu jadi cadangan sebelum lirik termuat.
+        islandTitle?.text = currentLyric() ?: t.title
+        islandState?.text = if (playing()) "•••" else "❚❚"
         if (islandExpanded) {
             islandBigTitle?.text = t.title
             islandChannel?.text = t.channel

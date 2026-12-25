@@ -387,11 +387,6 @@ private fun MusicEmptyState(text: String) {
 private fun HomeTab(modifier: Modifier) {
     val shelves = MusicState.shelves
     val scope = rememberCoroutineScope()
-    val ctx = LocalContext.current
-    // Baca tick update supaya banner izin Dynamic Island hilang
-    // sendiri setelah pengguna kembali dari pengaturan izin.
-    @Suppress("UNUSED_EXPRESSION") UpdateState.tick
-    val islandAllowed = remember(UpdateState.tick) { Settings.canDrawOverlays(ctx) }
     if (MusicState.loading && shelves.isEmpty()) {
         Box(modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = Gabsy.Accent)
@@ -412,57 +407,6 @@ private fun HomeTab(modifier: Modifier) {
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 4.dp, bottom = 128.dp),
             ) {
-                if (!islandAllowed) {
-                    item(key = "island-permission") {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                                .glassPanel(RoundedCornerShape(24.dp), alpha = .95f, shadow = 6.dp)
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    "Dynamic Island lirik",
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 15.sp,
-                                )
-                                Text(
-                                    "Izinkan Gabsy tampil di atas aplikasi lain, supaya pas keluar aplikasi muncul pulau kecil berisi lagu. Ketuk pulaunya untuk membesarkan: ada judul, lirik berjalan, dan tombol lagu sebelumnya/berikutnya.",
-                                    color = Gabsy.Mute,
-                                    fontSize = 12.sp,
-                                    lineHeight = 17.sp,
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(Gabsy.AuroraDiagonal)
-                                    .clickable {
-                                        runCatching {
-                                            ctx.startActivity(
-                                                Intent(
-                                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                                    Uri.parse("package:${ctx.packageName}"),
-                                                )
-                                            )
-                                        }
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                            ) {
-                                Text(
-                                    "Aktifkan",
-                                    color = Gabsy.OnAurora,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                )
-                            }
-                        }
-                    }
-                }
                 item(key = "refresh-row") {
                     Row(
                         Modifier
@@ -862,6 +806,62 @@ fun MusicScreen(onExit: () -> Unit = {}) {
             ) {
                 Icon(Icons.Filled.Shuffle, contentDescription = null, tint = Gabsy.OnAurora, modifier = Modifier.size(16.dp))
                 Text("Acak", color = Gabsy.OnAurora, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+        // Banner izin Dynamic Island: tanpa izin tampil di atas
+        // aplikasi lain, pulau lirik tidak akan pernah muncul di luar
+        // aplikasi. Tampil terus sampai izinnya diberikan.
+        val islandCtx = LocalContext.current
+        val islandAllowed = remember(UpdateState.tick) {
+            Settings.canDrawOverlays(islandCtx)
+        }
+        if (!islandAllowed) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .glassPanel(RoundedCornerShape(24.dp), alpha = .95f, shadow = 6.dp)
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Dynamic Island belum aktif",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
+                    )
+                    Text(
+                        "Ketuk Aktifkan, lalu nyalakan izin tampil di atas aplikasi lain untuk Gabsy. Setelah itu, pas keluar aplikasi akan muncul pulau lirik melayang. Di XOS sekalian izinkan juga pop-up latar belakang bila ada opsinya.",
+                        color = Gabsy.Mute,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Gabsy.AuroraDiagonal)
+                        .clickable {
+                            runCatching {
+                                islandCtx.startActivity(
+                                    Intent(
+                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        Uri.parse("package:${islandCtx.packageName}"),
+                                    )
+                                )
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        "Aktifkan",
+                        color = Gabsy.OnAurora,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
             }
         }
         // Pemutar YouTube sudah di-host di KilauApp (di atas semua tab),
