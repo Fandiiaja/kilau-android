@@ -8,6 +8,11 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Refresh
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.lazy.items
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -376,9 +381,16 @@ private fun MusicEmptyState(text: String) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeTab(modifier: Modifier) {
     val shelves = MusicState.shelves
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    // Baca tick update supaya banner izin Dynamic Island hilang
+    // sendiri setelah pengguna kembali dari pengaturan izin.
+    @Suppress("UNUSED_EXPRESSION") UpdateState.tick
+    val islandAllowed = remember(UpdateState.tick) { Settings.canDrawOverlays(ctx) }
     if (MusicState.loading && shelves.isEmpty()) {
         Box(modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = Gabsy.Accent)
@@ -388,17 +400,132 @@ private fun HomeTab(modifier: Modifier) {
             MusicEmptyState("Rak lagu belum termuat. Ketuk ikon kaca pembesar untuk mencari lagu.")
         }
     } else {
-        LazyColumn(modifier, contentPadding = PaddingValues(top = 4.dp, bottom = 128.dp)) {
-            val hero = shelves.first()
-            item(key = "hero-${hero.title}") { HeroCard(hero) }
-            item(key = "quick-header") { SectionHeader("Putar cepat") }
-            items(hero.tracks.take(4), key = { it.id }) { t ->
-                TrackRowCompact(t) { MusicState.playTrack(t) }
+        // Tarik ke bawah untuk refresh: beranda dimuat ulang dengan
+        // benih/urutan baru, jadi lagu yang muncul berganti.
+        PullToRefreshBox(
+            isRefreshing = MusicState.homeRefreshing,
+            onRefresh = { scope.launch { MusicState.popular(refresh = true) } },
+            modifier = modifier,
+        ) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 128.dp),
+            ) {
+                if (!islandAllowed) {
+                    item(key = "island-permission") {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .glassPanel(RoundedCornerShape(24.dp), alpha = .95f, shadow = 6.dp)
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "Dynamic Island lirik",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 15.sp,
+                                )
+                                Text(
+                                    "Izinkan Gabsy tampil di atas aplikasi lain, supaya pas keluar aplikasi muncul pulau kecil berisi lagu. Ketuk pulaunya untuk membesarkan: ada judul, lirik berjalan, dan tombol lagu sebelumnya/berikutnya.",
+                                    color = Gabsy.Mute,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Gabsy.AuroraDiagonal)
+                                    .clickable {
+                                        runCatching {
+                                            ctx.startActivity(
+                                                Intent(
+                                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                    Uri.parse("package:${ctx.packageName}"),
+                                                )
+                                            )
+                                        }
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                            ) {
+                                Text(
+                                    "Aktifkan",
+                                    color = Gabsy.OnAurora,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                        }
+                    }
+                }
+                item(key = "refresh-row") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Beranda lagu",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 17.sp,
+                            )
+                            Text(
+                                "Tarik ke bawah atau ketuk Lagu baru untuk ganti rekomendasi",
+                                color = Gabsy.Mute,
+                                fontSize = 11.sp,
+                            )
+                        }
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Gabsy.AuroraDiagonal)
+                                .clickable(enabled = !MusicState.homeRefreshing) {
+                                    scope.launch { MusicState.popular(refresh = true) }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (MusicState.homeRefreshing) {
+                                CircularProgressIndicator(
+                                    color = Gabsy.OnAurora,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Filled.Refresh,
+                                    contentDescription = null,
+                                    tint = Gabsy.OnAurora,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Text(
+                                "Lagu baru",
+                                color = Gabsy.OnAurora,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
+                    }
+                }
+                val hero = shelves.first()
+                item(key = "hero-${hero.title}") { HeroCard(hero) }
+                item(key = "quick-header") { SectionHeader("Putar cepat") }
+                items(hero.tracks.take(4), key = { it.id }) { t ->
+                    TrackRowCompact(t) { MusicState.playTrack(t) }
+                }
+                for (s in shelves.drop(1)) {
+                    item(key = "shelf-${s.title}") { ShelfSection(s) }
+                }
+                item { Credit() }
             }
-            for (s in shelves.drop(1)) {
-                item(key = "shelf-${s.title}") { ShelfSection(s) }
-            }
-            item { Credit() }
         }
     }
 }
@@ -669,7 +796,10 @@ fun MusicScreen(onExit: () -> Unit = {}) {
     }
 
     BackHandler(enabled = true) {
-        if (MusicState.nowPlayingOpen) MusicState.nowPlayingOpen = false else onExit()
+        when {
+            MusicState.nowPlayingOpen -> MusicState.nowPlayingOpen = false
+            else -> onExit()
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -774,5 +904,7 @@ fun MusicScreen(onExit: () -> Unit = {}) {
     ) {
         NowPlayingScreen()
     }
+
+
     }
 }

@@ -295,11 +295,7 @@ fun NowPlayingScreen() {
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        if (MusicState.queue.size > 1) {
-                            "Antrean ${MusicState.qIndex + 1} dari ${MusicState.queue.size}"
-                        } else {
-                            track.channel
-                        },
+                        track.channel,
                         color = Color.White,
                         fontSize = 16.sp,
                         lineHeight = 20.sp,
@@ -457,6 +453,7 @@ fun NowPlayingScreen() {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
                     Modifier
@@ -505,7 +502,8 @@ fun NowPlayingScreen() {
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+
+            Spacer(Modifier.height(12.dp))
 
             // Judul, artis, pratinjau lirik aktif, dan shuffle.
             Row(
