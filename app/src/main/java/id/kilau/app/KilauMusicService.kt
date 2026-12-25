@@ -409,8 +409,13 @@ class KilauMusicService : Service() {
                 .build()
         )
         nm.notify(NID, buildNotif())
+        // Pulau harus diperbarui tiap tick: inilah yang memunculkan
+        // Dynamic Island saat aplikasi keluar layar dan
+        // menyembunyikannya saat aplikasi dibuka lagi. Tanpa
+        // panggilan ini pulau tidak pernah muncul walau izin overlay
+        // sudah diberikan (bug build 88).
+        updateIsland()
     }
-
 
     // ---------- Dynamic Island ----------
     // Meniru referensi pemilik: pulau kecil abu-abu kaca di atas layar
