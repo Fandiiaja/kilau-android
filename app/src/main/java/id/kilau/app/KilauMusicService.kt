@@ -28,6 +28,8 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.animation.ValueAnimator
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -76,17 +78,15 @@ class KilauMusicService : Service() {
     private var lyricFetchId: String? = null
     private var lyricFetchWithDur = false
     // Dynamic Island: pulau melayang di atas aplikasi lain.
-    private var islandRoot: LinearLayout? = null
-    private var islandCover: ImageView? = null
+    private var islandRoot: FrameLayout? = null
+    private var islandPill: LinearLayout? = null
     private var islandTitle: TextView? = null
     private var islandState: TextView? = null
     private var islandExpandedBox: LinearLayout? = null
     private var islandBigTitle: TextView? = null
     private var islandChannel: TextView? = null
     private var islandLyric: TextView? = null
-    private var islandNextLyric: TextView? = null
     private var islandPlayBtn: TextView? = null
-    private var islandTime: TextView? = null
     private var islandExpanded = false
     private var islandHiddenForId: String? = null
 
@@ -94,6 +94,13 @@ class KilauMusicService : Service() {
         override fun run() {
             refresh()
             handler.postDelayed(this, 1000)
+        }
+    }
+
+    private val islandTick = object : Runnable {
+        override fun run() {
+            if (islandRoot != null) updateIsland()
+            handler.postDelayed(this, 220)
         }
     }
 
@@ -118,6 +125,7 @@ class KilauMusicService : Service() {
         }
         startMe()
         handler.post(tick)
+        handler.post(islandTick)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -418,10 +426,20 @@ class KilauMusicService : Service() {
     }
 
     // ---------- Dynamic Island ----------
-    // Meniru referensi pemilik: pulau kecil abu-abu kaca di atas layar
-    // berisi ikon gelombang + baris lirik yang sedang dinyanyikan.
-    // Diketuk membesar: gelombang/cover, judul + artis, tombol lagu
-    // sebelumnya / putar-jeda / lagu berikutnya, dan lirik di bawahnya.
+    // Persis referensi pemilik (screenshot 25 Des 2026):
+    // - Kecil: kapsul abu-abu kaca selebar ~68% layar di bawah jam,
+    //   ikon gelombang di lingkaran hitam, baris lirik berjalan,
+    //   titik-titik di kanan. Lirik yang tidak muat bergeser ke
+    //   samping (marquee), dan kata-katanya muncul satu-satu
+    //   mengikuti waktu baris liriknya, tidak langsung semua.
+    // - Diketuk membesar selebar ~92% layar: gelombang, judul +
+    //   artis, tombol prev/pause/next di kanan, satu baris lirik
+    //   berjalan di bawahnya. Tidak ada baris tambahan lain supaya
+    //   tidak kegedean seperti build 90.
+    // Jendela overlay ukurannya tetap; yang berubah hanya lebar
+    // kapsul di dalamnya. Mengubah ukuran jendela overlay saat
+    // diketuk membuat pulau hilang di XOS (bug build 90), jadi
+    // jalur itu tidak dipakai lagi.
     // Butuh izin "tampil di atas aplikasi lain" dari pengguna.
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -438,17 +456,32 @@ class KilauMusicService : Service() {
         sizeSp: Float,
         bold: Boolean = false,
         color: Int = Color.WHITE,
+        marquee: Boolean = false,
     ): TextView = TextView(this).apply {
         textSize = sizeSp
         setTextColor(color)
         if (bold) typeface = Typeface.DEFAULT_BOLD
         maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
+        if (marquee) {
+            // Lirik tidak muat -> jalan/geser ke samping terus.
+            ellipsize = TextUtils.TruncateAt.MARQUEE
+            marqueeRepeatLimit = -1
+            setHorizontallyScrolling(true)
+            isSelected = true
+        } else {
+            ellipsize = TextUtils.TruncateAt.END
+        }
+    }
+
+    private fun setIslandText(tv: TextView?, value: String) {
+        if (tv == null || tv.text.toString() == value) return
+        tv.text = value
+        tv.isSelected = true
     }
 
     private fun waveBadge(sizeDp: Int): TextView = TextView(this).apply {
         text = "≋"
-        textSize = if (sizeDp > 40) 24f else 17f
+        textSize = if (sizeDp > 40) 22f else 16f
         setTextColor(Color.WHITE)
         gravity = Gravity.CENTER
         typeface = Typeface.DEFAULT_BOLD
@@ -462,7 +495,7 @@ class KilauMusicService : Service() {
     private fun controlBtn(label: String, big: Boolean, onTap: () -> Unit): TextView =
         TextView(this).apply {
             text = label
-            textSize = if (big) 17f else 19f
+            textSize = if (big) 15f else 18f
             setTextColor(if (big) Color.BLACK else Color.WHITE)
             gravity = Gravity.CENTER
             typeface = Typeface.DEFAULT_BOLD
@@ -472,66 +505,73 @@ class KilauMusicService : Service() {
                     setColor(Color.WHITE)
                 }
             }
-            val size = dp(if (big) 46 else 40)
+            val size = dp(if (big) 42 else 36)
             layoutParams = LinearLayout.LayoutParams(size, size)
             setOnClickListener { onTap() }
         }
 
-    private fun buildIsland(): LinearLayout {
-        val root = LinearLayout(this).apply {
+    private fun collapsedWidth(): Int =
+        (resources.displayMetrics.widthPixels * 0.68f).toInt()
+
+    private fun expandedWidth(): Int =
+        (resources.displayMetrics.widthPixels * 0.92f).toInt()
+
+    private fun buildIsland(): FrameLayout {
+        val pill = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            // Abu-abu kaca seperti referensi, bukan hitam pekat.
-            background = pillBg(30, Color.argb(232, 58, 58, 62))
-            setPadding(dp(12), dp(9), dp(14), dp(9))
+            background = pillBg(28, Color.argb(228, 56, 56, 61))
+            setPadding(dp(9), dp(7), dp(13), dp(7))
             elevation = dp(12).toFloat()
+            layoutParams = FrameLayout.LayoutParams(
+                collapsedWidth(),
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+            )
         }
-        // Pulau kecil: gelombang + lirik berjalan + titik-titik.
+        islandPill = pill
+
+        // Pulau kecil: gelombang + lirik berjalan satu-satu + titik.
         val headRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        islandCover = null
-        headRow.addView(waveBadge(34))
-        islandTitle = islandText(14f, bold = true).apply {
+        headRow.addView(waveBadge(32))
+        islandTitle = islandText(14f, bold = true, marquee = true).apply {
             layoutParams = LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
-            ).apply { marginStart = dp(11) }
+            ).apply { marginStart = dp(10) }
         }
-        islandState = islandText(15f, bold = true, color = Color.argb(220, 255, 255, 255)).apply {
+        islandState = islandText(
+            14f, bold = true, color = Color.argb(220, 255, 255, 255),
+        ).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { marginStart = dp(8) }
+            ).apply { marginStart = dp(7) }
         }
         headRow.addView(islandTitle)
         headRow.addView(islandState)
-        headRow.setOnClickListener { setIslandExpanded(!islandExpanded) }
-        headRow.setOnLongClickListener {
-            islandHiddenForId = MusicState.current?.id
-            hideIsland()
-            true
-        }
-        root.addView(headRow)
+        pill.addView(headRow)
 
-        // Pulau membesar: judul + artis + kontrol, lirik di bawahnya.
+        // Pulau membesar: judul + artis + kontrol, lirik di bawah.
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setPadding(dp(2), dp(12), dp(2), dp(4))
+            setPadding(dp(3), dp(9), dp(1), dp(3))
         }
         val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        topRow.addView(waveBadge(52))
+        topRow.addView(waveBadge(48))
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f,
-            ).apply { marginStart = dp(12) }
+            ).apply { marginStart = dp(11) }
         }
-        islandBigTitle = islandText(16f, bold = true)
-        islandChannel = islandText(13f, color = Color.argb(190, 255, 255, 255))
+        islandBigTitle = islandText(15f, bold = true)
+        islandChannel = islandText(12f, color = Color.argb(190, 255, 255, 255))
         titleCol.addView(islandBigTitle)
         titleCol.addView(islandChannel)
         topRow.addView(titleCol)
@@ -539,53 +579,32 @@ class KilauMusicService : Service() {
         islandPlayBtn = controlBtn("❚❚", big = true) { MusicState.togglePlay() }
         topRow.addView(islandPlayBtn)
         topRow.addView(controlBtn("››", big = false) { MusicState.next() })
-        topRow.setOnClickListener { setIslandExpanded(false) }
         box.addView(topRow)
 
-        islandLyric = islandText(15f, bold = true).apply {
-            maxLines = 2
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(14) }
-        }
-        islandNextLyric = islandText(13f, color = Color.argb(165, 255, 255, 255)).apply {
-            maxLines = 2
-            gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(4) }
-        }
-        islandTime = islandText(11f, color = Color.argb(150, 255, 255, 255)).apply {
+        islandLyric = islandText(14f, bold = true, marquee = true).apply {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = dp(9) }
         }
-        val hideHint = islandText(11f, color = Color.argb(140, 255, 255, 255)).apply {
-            text = "Ketuk judul untuk mengecilkan • tekan lama pulau kecil untuk menyembunyikan"
-            gravity = Gravity.CENTER
-            maxLines = 2
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(7) }
-        }
         box.addView(islandLyric)
-        box.addView(islandNextLyric)
-        box.addView(islandTime)
-        box.addView(hideHint)
         islandExpandedBox = box
-        root.addView(box)
-        return root
+        pill.addView(box)
+
+        pill.setOnClickListener { setIslandExpanded(!islandExpanded) }
+        pill.setOnLongClickListener {
+            islandHiddenForId = MusicState.current?.id
+            hideIsland()
+            true
+        }
+
+        return FrameLayout(this).apply { addView(pill) }
     }
 
     private fun islandParams(): WindowManager.LayoutParams =
         WindowManager.LayoutParams(
-            resources.displayMetrics.widthPixels - dp(20),
+            expandedWidth(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -600,28 +619,52 @@ class KilauMusicService : Service() {
     private fun setIslandExpanded(expanded: Boolean) {
         islandExpanded = expanded
         islandExpandedBox?.visibility = if (expanded) View.VISIBLE else View.GONE
-        val root = islandRoot ?: return
-        runCatching {
-            getSystemService(WindowManager::class.java)
-                ?.updateViewLayout(root, islandParams())
+        val pill = islandPill ?: return
+        val from = pill.layoutParams.width
+        val to = if (expanded) expandedWidth() else collapsedWidth()
+        if (from != to) {
+            ValueAnimator.ofInt(from, to).apply {
+                duration = 240
+                addUpdateListener { anim ->
+                    val lp = pill.layoutParams
+                    lp.width = anim.animatedValue as Int
+                    pill.layoutParams = lp
+                }
+                start()
+            }
         }
-        root.alpha = 0.4f
-        root.scaleX = 0.94f
-        root.scaleY = 0.94f
-        root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).start()
         updateIsland()
     }
 
     private fun hideIsland() {
         val root = islandRoot ?: return
         islandRoot = null
+        islandPill = null
         islandExpanded = false
         runCatching { getSystemService(WindowManager::class.java)?.removeView(root) }
     }
 
-    private fun fmtTime(ms: Long): String {
-        val total = (ms / 1000).coerceAtLeast(0)
-        return "%d:%02d".format(total / 60, total % 60)
+    // Baris lirik saat ini, kata-katanya dimunculkan satu-satu
+    // sebanding waktu yang sudah berjalan di baris itu (dari
+    // timestamp baris ini ke timestamp baris berikutnya).
+    private fun revealedLyric(): String? {
+        val lines = LyricsState.synced
+        if (lines.isEmpty()) return null
+        var pos = MusicState.posMs + MusicState.lyricOffsetMs
+        if (playing() && MusicState.posAt > 0L) {
+            pos += (System.currentTimeMillis() - MusicState.posAt)
+                .coerceIn(0L, 1500L)
+        }
+        val idx = lines.indexOfLast { it.timeMs <= pos }
+        if (idx < 0) return null
+        val line = lines[idx]
+        val words = line.text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.size <= 1) return line.text
+        val end = lines.getOrNull(idx + 1)?.timeMs ?: (line.timeMs + 4000L)
+        val span = (end - line.timeMs).coerceAtLeast(800L)
+        val progress = ((pos - line.timeMs).toFloat() / span).coerceIn(0f, 1f)
+        val shown = (progress * words.size).toInt().coerceIn(1, words.size)
+        return words.take(shown).joinToString(" ")
     }
 
     private fun updateIsland() {
@@ -646,19 +689,27 @@ class KilauMusicService : Service() {
             root.animate().alpha(1f).setDuration(250).start()
         }
         ensureLyrics(t)
-        // Pulau kecil menampilkan baris lirik berjalan seperti
-        // referensi; judul lagu jadi cadangan sebelum lirik termuat.
-        islandTitle?.text = currentLyric() ?: t.title
-        islandState?.text = if (playing()) "•••" else "❚❚"
+        val lyric = revealedLyric()
+        setIslandText(islandTitle, lyric ?: t.title)
+        islandState?.text = if (playing()) {
+            when ((System.currentTimeMillis() / 420L) % 3L) {
+                0L -> "•"
+                1L -> "••"
+                else -> "•••"
+            }
+        } else {
+            "❚❚"
+        }
         if (islandExpanded) {
-            islandBigTitle?.text = t.title
-            islandChannel?.text = t.channel
-            islandLyric?.text = currentLyric()?.let { "♪ $it" }
-                ?: if (LyricsState.loading) "Memuat lirik…" else "Lirik tidak tersedia untuk lagu ini"
-            islandNextLyric?.text = nextLyric() ?: ""
+            setIslandText(islandBigTitle, t.title)
+            setIslandText(islandChannel, t.channel)
+            setIslandText(
+                islandLyric,
+                lyric?.let { "♪ $it" }
+                    ?: if (LyricsState.loading) "Memuat lirik…"
+                    else "Lirik tidak tersedia untuk lagu ini",
+            )
             islandPlayBtn?.text = if (playing()) "❚❚" else "▶"
-            islandTime?.text =
-                "${fmtTime(MusicState.posMs)} / ${fmtTime((MusicState.durS * 1000).toLong())}"
         }
     }
 
