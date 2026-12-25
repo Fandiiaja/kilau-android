@@ -22,6 +22,9 @@ import android.os.PowerManager
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.graphics.drawable.GradientDrawable
 import android.provider.Settings
 import android.text.TextUtils
@@ -544,9 +547,9 @@ class KilauMusicService : Service() {
         islandState = islandText(
             14f, bold = true, color = Color.argb(220, 255, 255, 255),
         ).apply {
+            gravity = Gravity.END
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
+                dp(30), LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { marginStart = dp(7) }
         }
         headRow.addView(islandTitle)
@@ -582,7 +585,7 @@ class KilauMusicService : Service() {
         box.addView(topRow)
 
         islandLyric = islandText(14f, bold = true, marquee = true).apply {
-            gravity = Gravity.CENTER
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -618,7 +621,13 @@ class KilauMusicService : Service() {
 
     private fun setIslandExpanded(expanded: Boolean) {
         islandExpanded = expanded
-        islandExpandedBox?.visibility = if (expanded) View.VISIBLE else View.GONE
+        islandExpandedBox?.let { box ->
+            box.visibility = if (expanded) View.VISIBLE else View.GONE
+            if (expanded) {
+                box.alpha = 0f
+                box.animate().alpha(1f).setDuration(240).start()
+            }
+        }
         val pill = islandPill ?: return
         val from = pill.layoutParams.width
         val to = if (expanded) expandedWidth() else collapsedWidth()
@@ -644,10 +653,12 @@ class KilauMusicService : Service() {
         runCatching { getSystemService(WindowManager::class.java)?.removeView(root) }
     }
 
-    // Baris lirik saat ini, kata-katanya dimunculkan satu-satu
-    // sebanding waktu yang sudah berjalan di baris itu (dari
-    // timestamp baris ini ke timestamp baris berikutnya).
-    private fun revealedLyric(): String? {
+    // Baris lirik saat ini + berapa kata yang sudah dinyanyikan.
+    // Rentang waktunya dibatasi perkiraan durasi menyanyi baris itu
+    // (sekitar 480ms per kata): tanpa batas ini, baris sebelum jeda
+    // instrumen panjang kata-katanya merayap terlalu lambat lalu
+    // selesai jauh sebelum baris berikutnya, terasa acak.
+    private fun lyricProgress(): Pair<String, Int>? {
         val lines = LyricsState.synced
         if (lines.isEmpty()) return null
         var pos = MusicState.posMs + MusicState.lyricOffsetMs
@@ -659,12 +670,49 @@ class KilauMusicService : Service() {
         if (idx < 0) return null
         val line = lines[idx]
         val words = line.text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (words.size <= 1) return line.text
-        val end = lines.getOrNull(idx + 1)?.timeMs ?: (line.timeMs + 4000L)
-        val span = (end - line.timeMs).coerceAtLeast(800L)
+        if (words.size <= 1) return line.text to 1
+        val rawSpan = (lines.getOrNull(idx + 1)?.timeMs ?: (line.timeMs + 4000L)) -
+            line.timeMs
+        val span = minOf(rawSpan, maxOf(1200L, words.size * 480L))
+            .coerceAtLeast(800L)
         val progress = ((pos - line.timeMs).toFloat() / span).coerceIn(0f, 1f)
         val shown = (progress * words.size).toInt().coerceIn(1, words.size)
-        return words.take(shown).joinToString(" ")
+        return line.text to shown
+    }
+
+    // Tampilkan baris penuh sekali, lalu kata yang belum dinyanyikan
+    // dibuat redup lewat span. Teksnya tidak diganti tiap kata,
+    // jadi marquee lirik panjang tetap bergeser mulus dan kata
+    // berikutnya tinggal menyala satu-satu.
+    private fun applyLyric(tv: TextView?, prefix: String, line: String, shown: Int) {
+        if (tv == null) return
+        val full = prefix + line
+        if (tv.tag != full) {
+            tv.tag = full
+            tv.text = SpannableString(full)
+            tv.isSelected = true
+        }
+        val spannable = tv.text as? SpannableString ?: return
+        spannable.getSpans(0, spannable.length, ForegroundColorSpan::class.java)
+            .forEach { spannable.removeSpan(it) }
+        var wordIndex = 0
+        var i = prefix.length
+        while (i < full.length) {
+            if (full[i].isWhitespace()) {
+                i++
+                continue
+            }
+            var j = i
+            while (j < full.length && !full[j].isWhitespace()) j++
+            val alpha = if (wordIndex < shown) 255 else 85
+            spannable.setSpan(
+                ForegroundColorSpan(Color.argb(alpha, 255, 255, 255)),
+                i, j, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+            wordIndex++
+            i = j
+        }
+        tv.invalidate()
     }
 
     private fun updateIsland() {
@@ -689,8 +737,13 @@ class KilauMusicService : Service() {
             root.animate().alpha(1f).setDuration(250).start()
         }
         ensureLyrics(t)
-        val lyric = revealedLyric()
-        setIslandText(islandTitle, lyric ?: t.title)
+        val lyric = lyricProgress()
+        if (lyric != null) {
+            applyLyric(islandTitle, "", lyric.first, lyric.second)
+        } else {
+            islandTitle?.tag = null
+            setIslandText(islandTitle, t.title)
+        }
         islandState?.text = if (playing()) {
             when ((System.currentTimeMillis() / 420L) % 3L) {
                 0L -> "•"
@@ -703,12 +756,16 @@ class KilauMusicService : Service() {
         if (islandExpanded) {
             setIslandText(islandBigTitle, t.title)
             setIslandText(islandChannel, t.channel)
-            setIslandText(
-                islandLyric,
-                lyric?.let { "♪ $it" }
-                    ?: if (LyricsState.loading) "Memuat lirik…"
+            if (lyric != null) {
+                applyLyric(islandLyric, "♪ ", lyric.first, lyric.second)
+            } else {
+                islandLyric?.tag = null
+                setIslandText(
+                    islandLyric,
+                    if (LyricsState.loading) "Memuat lirik…"
                     else "Lirik tidak tersedia untuk lagu ini",
-            )
+                )
+            }
             islandPlayBtn?.text = if (playing()) "❚❚" else "▶"
         }
     }
